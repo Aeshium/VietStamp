@@ -1,0 +1,328 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import session from 'express-session';
+import pgSessionFactory from 'connect-pg-simple';
+import bcrypt from 'bcrypt';
+import { rateLimit } from 'express-rate-limit';
+import { z } from 'zod';
+import { eq, and, ilike, or, inArray, ne } from 'drizzle-orm';
+import { db, pool } from './db/index.js';
+import * as schema from './db/schema/index.js';
+
+const app = express();
+const PgSession = pgSessionFactory(session);
+
+if (!process.env.DATABASE_URL || !process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
+  throw new Error('DATABASE_URL and a SESSION_SECRET of at least 32 characters are required.');
+}
+
+app.set('trust proxy', 1);
+app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
+app.use(express.json({ limit: '1mb' }));
+app.use(session({
+  store: new PgSession({ pool, tableName: 'session', createTableIfMissing: true }),
+  secret: process.env.SESSION_SECRET,
+  name: process.env.SESSION_COOKIE_NAME || 'vietstamp.sid',
+  resave: false,
+  saveUninitialized: false,
+  cookie: { httpOnly: true, sameSite: 'lax', secure: false, maxAge: 1000 * 60 * 60 * 24 * 7 },
+}));
+
+const authLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true });
+
+const requireAuth = (req, res, next) => {
+  if (!req.session.userId) return res.status(401).json({ message: 'Yêu cầu đăng nhập.' });
+  next();
+};
+
+const safeUser = (user) => user ? {
+  id: user.id,
+  username: user.username,
+  email: user.email,
+  displayName: user.displayName,
+  avatar: user.avatar,
+  createdAt: user.createdAt,
+} : null;
+
+const setSessionUser = (req, userId) => new Promise((resolve, reject) => {
+  req.session.regenerate((error) => {
+    if (error) return reject(error);
+    req.session.userId = userId;
+    req.session.save((saveError) => saveError ? reject(saveError) : resolve());
+  });
+});
+
+app.get('/api/health', async (_req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', database: 'connected' });
+  } catch {
+    res.status(503).json({ status: 'degraded', database: 'unavailable' });
+  }
+});
+
+app.post('/api/auth/register', authLimit, async (req, res, next) => {
+  try {
+    const data = z.object({
+      username: z.string().trim().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/),
+      email: z.string().trim().email().max(255),
+      displayName: z.string().trim().min(2).max(100),
+      password: z.string().min(8).max(72),
+      confirmPassword: z.string(),
+    }).refine((v) => v.password === v.confirmPassword, { message: 'Xác nhận mật khẩu không khớp.', path: ['confirmPassword'] }).parse(req.body);
+    const existing = await db.select({ id: schema.users.id }).from(schema.users).where(or(eq(schema.users.email, data.email.toLowerCase()), eq(schema.users.username, data.username)));
+    if (existing.length) return res.status(409).json({ message: 'Tên đăng nhập hoặc email đã được sử dụng.' });
+    const [user] = await db.insert(schema.users).values({
+      username: data.username,
+      email: data.email.toLowerCase(),
+      displayName: data.displayName,
+      passwordHash: await bcrypt.hash(data.password, 12),
+    }).returning();
+    await setSessionUser(req, user.id);
+    res.status(201).json({ user: safeUser(user) });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/auth/login', authLimit, async (req, res, next) => {
+  try {
+    const data = z.object({ identifier: z.string().trim().min(1), password: z.string().min(1) }).parse(req.body);
+    const [user] = await db.select().from(schema.users).where(or(eq(schema.users.username, data.identifier), eq(schema.users.email, data.identifier.toLowerCase())));
+    if (!user || !(await bcrypt.compare(data.password, user.passwordHash))) return res.status(401).json({ message: 'Thông tin đăng nhập không đúng.' });
+    await setSessionUser(req, user.id);
+    res.json({ user: safeUser(user) });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/auth/logout', (req, res, next) => {
+  req.session.destroy((error) => {
+    if (error) return next(error);
+    res.clearCookie(process.env.SESSION_COOKIE_NAME || 'vietstamp.sid');
+    res.status(204).end();
+  });
+});
+
+app.get('/api/auth/me', async (req, res, next) => {
+  try {
+    if (!req.session.userId) return res.status(401).json({ message: 'Chưa đăng nhập.' });
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.id, req.session.userId));
+    res.json({ user: safeUser(user) });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/moods', async (_req, res, next) => {
+  try { res.json({ moods: await db.select().from(schema.moods).orderBy(schema.moods.id) }); } catch (e) { next(e); }
+});
+
+app.get('/api/destinations', async (req, res, next) => {
+  try {
+    const search = String(req.query.search || '').trim();
+    const budget = String(req.query.budget || '').trim();
+    const conditions = [];
+    if (search) conditions.push(or(ilike(schema.destinations.name, `%${search}%`), ilike(schema.destinations.province, `%${search}%`)));
+    if (budget) conditions.push(eq(schema.destinations.budget, budget));
+    let query = db.select().from(schema.destinations);
+    if (conditions.length) query = query.where(and(...conditions));
+    const destinations = await query.orderBy(schema.destinations.id);
+    const destinationIds = destinations.map((d) => d.id);
+    const moodRows = destinationIds.length ? await db.select({
+      destinationId: schema.destinationMoods.destinationId,
+      slug: schema.moods.slug,
+      name: schema.moods.name,
+    }).from(schema.destinationMoods).innerJoin(schema.moods, eq(schema.destinationMoods.moodId, schema.moods.id)).where(inArray(schema.destinationMoods.destinationId, destinationIds)) : [];
+    res.json({ destinations: destinations.map((d) => ({ ...d, moods: moodRows.filter((m) => m.destinationId === d.id).map(({ slug, name }) => ({ slug, name })) })) });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/destinations/:slug', async (req, res, next) => {
+  try {
+    const [destination] = await db.select().from(schema.destinations).where(eq(schema.destinations.slug, req.params.slug));
+    if (!destination) return res.status(404).json({ message: 'Không tìm thấy điểm đến.' });
+    res.json({ destination });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/destinations/:slug/quiz', async (req, res, next) => {
+  try {
+    const [destination] = await db.select().from(schema.destinations).where(eq(schema.destinations.slug, req.params.slug));
+    if (!destination) return res.status(404).json({ message: 'Không tìm thấy điểm đến.' });
+    const [quiz] = await db.select().from(schema.quizzes).where(eq(schema.quizzes.destinationId, destination.id));
+    if (!quiz) return res.status(404).json({ message: 'Chưa có quiz.' });
+    const questions = await db.select().from(schema.quizQuestions).where(eq(schema.quizQuestions.quizId, quiz.id)).orderBy(schema.quizQuestions.orderIndex);
+    const questionIds = questions.map((q) => q.id);
+    const options = questionIds.length ? await db.select({ id: schema.quizOptions.id, questionId: schema.quizOptions.questionId, optionText: schema.quizOptions.optionText, orderIndex: schema.quizOptions.orderIndex }).from(schema.quizOptions).where(inArray(schema.quizOptions.questionId, questionIds)).orderBy(schema.quizOptions.orderIndex) : [];
+    res.json({ quiz: { id: quiz.id, title: quiz.title, description: quiz.description, passingScore: quiz.passingScore, questions: questions.map((q) => ({ id: q.id, question: q.question, options: options.filter((o) => o.questionId === q.id) })) } });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/quizzes/:quizId/submit', requireAuth, async (req, res, next) => {
+  try {
+    const quizId = Number(req.params.quizId);
+    const answers = z.record(z.string(), z.number()).parse(req.body.answers || {});
+    const [quiz] = await db.select().from(schema.quizzes).where(eq(schema.quizzes.id, quizId));
+    if (!quiz) return res.status(404).json({ message: 'Không tìm thấy quiz.' });
+    const questions = await db.select().from(schema.quizQuestions).where(eq(schema.quizQuestions.quizId, quizId));
+    const questionIds = questions.map((q) => q.id);
+    const correctOptions = questionIds.length ? await db.select().from(schema.quizOptions).where(and(inArray(schema.quizOptions.questionId, questionIds), eq(schema.quizOptions.isCorrect, true))) : [];
+    let correct = 0;
+    for (const question of questions) {
+      const correctOption = correctOptions.find((o) => o.questionId === question.id);
+      if (correctOption && answers[String(question.id)] === correctOption.id) correct++;
+    }
+    const score = questions.length ? Math.round(correct / questions.length * 100) : 0;
+    const passed = score >= quiz.passingScore;
+    let stampEarned = false;
+    await db.transaction(async (tx) => {
+      await tx.insert(schema.quizAttempts).values({ userId: req.session.userId, destinationId: quiz.destinationId, quizId, score, totalQuestions: questions.length, isPassed: passed });
+      if (!passed) return;
+      const [stamp] = await tx.insert(schema.stamps).values({ userId: req.session.userId, destinationId: quiz.destinationId }).onConflictDoNothing().returning({ id: schema.stamps.id });
+      stampEarned = Boolean(stamp);
+      const earnedStamps = await tx.select({ destinationId: schema.stamps.destinationId }).from(schema.stamps).where(eq(schema.stamps.userId, req.session.userId));
+      const earnedMoodRows = earnedStamps.length ? await tx.select({ moodId: schema.destinationMoods.moodId }).from(schema.destinationMoods).where(inArray(schema.destinationMoods.destinationId, earnedStamps.map((row) => row.destinationId))) : [];
+      const earnedMoodCount = new Set(earnedMoodRows.map((row) => row.moodId)).size;
+      const passedDestinations = await tx.select({ destinationId: schema.quizAttempts.destinationId }).from(schema.quizAttempts).where(and(eq(schema.quizAttempts.userId, req.session.userId), eq(schema.quizAttempts.isPassed, true)));
+      const completedCount = new Set(passedDestinations.map((row) => row.destinationId)).size;
+      const unlockedCodes = [];
+      if (earnedStamps.length >= 2) unlockedCodes.push('beginner-traveler');
+      if (earnedStamps.length >= 5) unlockedCodes.push('explorer');
+      if (earnedStamps.length >= 8) unlockedCodes.push('vietnam-ambassador');
+      if (earnedMoodCount >= 4) unlockedCodes.push('mood-explorer');
+      if (completedCount >= 8) unlockedCodes.push('perfect-traveler');
+      if (unlockedCodes.length) {
+        const earnedAchievements = await tx.select({ id: schema.achievements.id }).from(schema.achievements).where(inArray(schema.achievements.code, unlockedCodes));
+        for (const achievement of earnedAchievements) {
+          await tx.insert(schema.userAchievements).values({ userId: req.session.userId, achievementId: achievement.id }).onConflictDoNothing();
+        }
+      }
+    });
+    res.json({ score, correct, totalQuestions: questions.length, passed, stampEarned });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/users/me/passport', requireAuth, async (req, res, next) => {
+  try {
+    const stamps = await db.select({
+      id: schema.stamps.id,
+      destinationId: schema.stamps.destinationId,
+      earnedAt: schema.stamps.earnedAt,
+      name: schema.destinations.name,
+      slug: schema.destinations.slug,
+      coverImage: schema.destinations.coverImage,
+    }).from(schema.stamps).innerJoin(schema.destinations, eq(schema.stamps.destinationId, schema.destinations.id)).where(eq(schema.stamps.userId, req.session.userId));
+    res.json({ stamps, count: stamps.length });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/users/me/stamps', requireAuth, async (req, res, next) => {
+  try {
+    const stamps = await db.select({
+      id: schema.stamps.id,
+      destinationId: schema.stamps.destinationId,
+      earnedAt: schema.stamps.earnedAt,
+      name: schema.destinations.name,
+      slug: schema.destinations.slug,
+      coverImage: schema.destinations.coverImage,
+    }).from(schema.stamps).innerJoin(schema.destinations, eq(schema.stamps.destinationId, schema.destinations.id)).where(eq(schema.stamps.userId, req.session.userId));
+    res.json({ stamps });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/users/me/quiz-history', requireAuth, async (req, res, next) => {
+  try {
+    const attempts = await db.select({
+      id: schema.quizAttempts.id,
+      score: schema.quizAttempts.score,
+      totalQuestions: schema.quizAttempts.totalQuestions,
+      isPassed: schema.quizAttempts.isPassed,
+      attemptedAt: schema.quizAttempts.attemptedAt,
+      destinationName: schema.destinations.name,
+      destinationSlug: schema.destinations.slug,
+    }).from(schema.quizAttempts).innerJoin(schema.destinations, eq(schema.quizAttempts.destinationId, schema.destinations.id)).where(eq(schema.quizAttempts.userId, req.session.userId)).orderBy(schema.quizAttempts.attemptedAt);
+    res.json({ attempts });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/users/me/achievements', requireAuth, async (req, res, next) => {
+  try {
+    const rows = await db.select({
+      id: schema.userAchievements.id,
+      code: schema.achievements.code,
+      name: schema.achievements.name,
+      description: schema.achievements.description,
+      unlockedAt: schema.userAchievements.unlockedAt,
+    }).from(schema.userAchievements).innerJoin(schema.achievements, eq(schema.userAchievements.achievementId, schema.achievements.id)).where(eq(schema.userAchievements.userId, req.session.userId));
+    res.json({ achievements: rows });
+  } catch (e) { next(e); }
+});
+
+app.put('/api/users/me/profile', requireAuth, async (req, res, next) => {
+  try {
+    const data = z.object({
+      displayName: z.string().trim().min(2).max(100),
+      username: z.string().trim().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/),
+      avatar: z.union([z.string().url().max(1000), z.literal('')]).optional(),
+    }).parse(req.body);
+    const [conflict] = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.username, data.username), ne(schema.users.id, req.session.userId)));
+    if (conflict) return res.status(409).json({ message: 'Tên đăng nhập đã được sử dụng.' });
+    const [user] = await db.update(schema.users).set({
+      displayName: data.displayName,
+      username: data.username,
+      avatar: data.avatar || null,
+      updatedAt: new Date(),
+    }).where(eq(schema.users.id, req.session.userId)).returning();
+    res.json({ user: safeUser(user) });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/users/me/favorites', requireAuth, async (req, res, next) => {
+  try {
+    const favorites = await db.select({ destinationId: schema.favorites.destinationId }).from(schema.favorites).where(eq(schema.favorites.userId, req.session.userId));
+    res.json({ favorites });
+  } catch (e) { next(e); }
+});
+
+app.post('/api/favorites/:destinationId', requireAuth, async (req, res, next) => {
+  try { await db.insert(schema.favorites).values({ userId: req.session.userId, destinationId: Number(req.params.destinationId) }).onConflictDoNothing(); res.status(201).json({ ok: true }); } catch (e) { next(e); }
+});
+
+app.delete('/api/favorites/:destinationId', requireAuth, async (req, res, next) => {
+  try { await db.delete(schema.favorites).where(and(eq(schema.favorites.userId, req.session.userId), eq(schema.favorites.destinationId, Number(req.params.destinationId)))); res.status(204).end(); } catch (e) { next(e); }
+});
+
+app.get('/api/users/me/itineraries', requireAuth, async (req, res, next) => {
+  try { res.json({ itineraries: await db.select().from(schema.itineraries).where(eq(schema.itineraries.userId, req.session.userId)).orderBy(schema.itineraries.updatedAt) }); } catch (e) { next(e); }
+});
+
+app.post('/api/users/me/itineraries', requireAuth, async (req, res, next) => {
+  try {
+    const data = z.object({ destinationId: z.number().int().positive(), title: z.string().trim().min(1).max(150), days: z.number().int().min(1).max(30), style: z.string().max(50).optional(), schedule: z.any() }).parse(req.body);
+    const [row] = await db.insert(schema.itineraries).values({ ...data, userId: req.session.userId }).returning();
+    res.status(201).json({ itinerary: row });
+  } catch (e) { next(e); }
+});
+
+app.put('/api/users/me/itineraries/:id', requireAuth, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const data = z.object({ destinationId: z.number().int().positive().optional(), title: z.string().trim().min(1).max(150).optional(), days: z.number().int().min(1).max(30).optional(), style: z.string().max(50).optional(), schedule: z.any().optional() }).parse(req.body);
+    const [row] = await db.update(schema.itineraries).set({ ...data, updatedAt: new Date() }).where(and(eq(schema.itineraries.id, id), eq(schema.itineraries.userId, req.session.userId))).returning();
+    if (!row) return res.status(404).json({ message: 'Không tìm thấy hành trình.' });
+    res.json({ itinerary: row });
+  } catch (e) { next(e); }
+});
+
+app.delete('/api/users/me/itineraries/:id', requireAuth, async (req, res, next) => {
+  try {
+    const [row] = await db.delete(schema.itineraries).where(and(eq(schema.itineraries.id, Number(req.params.id)), eq(schema.itineraries.userId, req.session.userId))).returning({ id: schema.itineraries.id });
+    if (!row) return res.status(404).json({ message: 'Không tìm thấy hành trình.' });
+    res.status(204).end();
+  } catch (e) { next(e); }
+});
+
+app.use((error, _req, res, _next) => {
+  if (error?.name === 'ZodError') return res.status(400).json({ message: error.issues?.[0]?.message || 'Dữ liệu không hợp lệ.' });
+  console.error(error);
+  res.status(500).json({ message: 'Đã xảy ra lỗi.' });
+});
+
+export default app;
