@@ -3,6 +3,9 @@ import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams 
 import { ArrowDown, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, Compass, Heart, Leaf, LogOut, MapPin, Menu, Search, Sparkles, Stamp, UserRound, X } from 'lucide-react';
 import { api } from './services/api.js';
 import { useAuth } from './context/AuthContext.jsx';
+import demoDestinations from './data/demoDestinations.json';
+
+const STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true';
 
 const moods = [
   { slug: 'relax', name: 'Chậm lại một chút', en: 'RELAX', icon: '☼', copy: 'Một chuyến đi để thở sâu và nghỉ ngơi.' },
@@ -25,7 +28,9 @@ const imageAttributions = {
 const photoFallback = 'https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=1200&q=80';
 
 function Image({ src, alt, className = '', ...props }) {
-  return <img className={className} src={src || photoFallback} alt={alt} loading="lazy" onError={(e) => { if (e.currentTarget.dataset.fallback) { e.currentTarget.style.visibility = 'hidden'; return; } e.currentTarget.dataset.fallback = 'true'; e.currentTarget.src = photoFallback; }} {...props} />;
+  const imageSrc = src?.startsWith('/images/') ? `${import.meta.env.BASE_URL}${src.slice(1)}` : src;
+  const fallbackSrc = photoFallback;
+  return <img className={className} src={imageSrc || fallbackSrc} alt={alt} loading="lazy" onError={(e) => { if (e.currentTarget.dataset.fallback) { e.currentTarget.style.visibility = 'hidden'; return; } e.currentTarget.dataset.fallback = 'true'; e.currentTarget.src = fallbackSrc; }} {...props} />;
 }
 
 function Header() {
@@ -41,8 +46,8 @@ function Header() {
     <Link className="brand" to="/" aria-label="VietStamp trang chủ"><span className="brand-mark">V</span><span>vietstamp<small>VIỆT NAM, THE WAY YOU FEEL</small></span></Link>
     <button className="menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
     <nav className={menuOpen ? 'nav open' : 'nav'}>
-      <Link to="/destinations">Điểm đến</Link><Link to="/itinerary">Lên hành trình</Link><Link to="/passport">Hộ chiếu của tôi</Link>
-      {user ? <div className="nav-user"><Link to="/profile" className="avatar">{user.displayName?.[0] || 'V'}</Link><button className="text-button" onClick={onLogout} disabled={busy}><LogOut size={15} /> Thoát</button></div>
+      <Link to="/destinations">Điểm đến</Link>{!STATIC_DEMO && <><Link to="/itinerary">Lên hành trình</Link><Link to="/passport">Hộ chiếu của tôi</Link></>}
+      {STATIC_DEMO ? <span className="demo-badge">BẢN XEM TRƯỚC</span> : user ? <div className="nav-user"><Link to="/profile" className="avatar">{user.displayName?.[0] || 'V'}</Link><button className="text-button" onClick={onLogout} disabled={busy}><LogOut size={15} /> Thoát</button></div>
         : <Link className="button button-small" to="/login">Đăng nhập <ArrowUpRight size={15} /></Link>}
     </nav>
   </header>;
@@ -66,7 +71,7 @@ function DestinationCard({ destination, index = 0, favoriteIds = [], onFavorite 
       <span className="image-count"><MapPin size={13} /> {destination.province}</span>
     </Link>
     {credit && <p className="photo-credit">Ảnh: <a href={credit.source} target="_blank" rel="noreferrer">{credit.creator} · {credit.license}</a></p>}
-    <div className="destination-content"><div className="card-meta"><span>{destination.moods?.[0]?.name || 'VIỆT NAM'}</span><button className={`icon-button ${isFavorite ? 'is-favorite' : ''}`} aria-label={isFavorite ? 'Bỏ yêu thích' : 'Thêm yêu thích'} onClick={() => onFavorite?.(destination)}><Heart size={18} fill={isFavorite ? 'currentColor' : 'none'} /></button></div>
+    <div className="destination-content"><div className="card-meta"><span>{destination.moods?.[0]?.name || 'VIỆT NAM'}</span>{!STATIC_DEMO && <button className={`icon-button ${isFavorite ? 'is-favorite' : ''}`} aria-label={isFavorite ? 'Bỏ yêu thích' : 'Thêm yêu thích'} onClick={() => onFavorite?.(destination)}><Heart size={18} fill={isFavorite ? 'currentColor' : 'none'} /></button>}</div>
       <Link to={`/destinations/${destination.slug}`}><h3>{destination.name}</h3></Link><p>{destination.shortDescription}</p><Link className="card-link" to={`/destinations/${destination.slug}`}>Khám phá <ArrowUpRight size={15} /></Link>
     </div>
   </article>;
@@ -77,8 +82,14 @@ function HomePage() {
   const [favoriteIds, setFavoriteIds] = useState([]);
   const [error, setError] = useState('');
   const { user } = useAuth();
-  useEffect(() => { api('/destinations').then(({ destinations: rows }) => { setDestinations(rows); setError(''); }).catch((e) => setError(e.message)); }, []);
-  useEffect(() => { if (user) api('/users/me/favorites').then(({ favorites }) => setFavoriteIds(favorites.map((f) => f.destinationId))).catch((e) => setError(e.message)); }, [user]);
+  useEffect(() => {
+    if (STATIC_DEMO) {
+      setDestinations(demoDestinations);
+      return;
+    }
+    api('/destinations').then(({ destinations: rows }) => { setDestinations(rows); setError(''); }).catch((e) => setError(e.message));
+  }, []);
+  useEffect(() => { if (!STATIC_DEMO && user) api('/users/me/favorites').then(({ favorites }) => setFavoriteIds(favorites.map((f) => f.destinationId))).catch((e) => setError(e.message)); }, [user]);
   async function toggleFavorite(destination) {
     if (!user) return window.location.assign('/login');
     try {
@@ -117,8 +128,14 @@ function DestinationsPage() {
   const mood = searchParams.get('mood') || '';
   const budget = searchParams.get('budget') || '';
   const [searchText, setSearchText] = useState(search);
-  useEffect(() => { api('/destinations').then(({ destinations: rows }) => { setDestinations(rows); setError(''); }).catch((e) => setError(e.message)); }, []);
-  useEffect(() => { if (user) api('/users/me/favorites').then(({ favorites }) => setFavoriteIds(favorites.map((f) => f.destinationId))).catch((e) => setError(e.message)); }, [user]);
+  useEffect(() => {
+    if (STATIC_DEMO) {
+      setDestinations(demoDestinations);
+      return;
+    }
+    api('/destinations').then(({ destinations: rows }) => { setDestinations(rows); setError(''); }).catch((e) => setError(e.message));
+  }, []);
+  useEffect(() => { if (!STATIC_DEMO && user) api('/users/me/favorites').then(({ favorites }) => setFavoriteIds(favorites.map((f) => f.destinationId))).catch((e) => setError(e.message)); }, [user]);
   const filtered = useMemo(() => destinations.filter((d) =>
     (!search || `${d.name} ${d.province}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))) &&
     (!mood || d.moods?.some((m) => m.slug === mood)) && (!budget || d.budget === budget)), [destinations, search, mood, budget]);
@@ -150,8 +167,23 @@ function DetailPage() {
   const [result, setResult] = useState(null);
   const [quizLoading, setQuizLoading] = useState(false);
   const { user } = useAuth();
-  useEffect(() => { setLoading(true); setLoadError(''); api(`/destinations/${slug}`).then(({ destination: item }) => setDestination(item)).catch((error) => { setDestination(null); setLoadError(error.message); }).finally(() => setLoading(false)); }, [slug]);
+  useEffect(() => {
+    setLoading(true);
+    setLoadError('');
+    if (STATIC_DEMO) {
+      const item = demoDestinations.find((row) => row.slug === slug);
+      setDestination(item || null);
+      if (!item) setLoadError('Không tìm thấy điểm đến');
+      setLoading(false);
+      return;
+    }
+    api(`/destinations/${slug}`).then(({ destination: item }) => setDestination(item)).catch((error) => { setDestination(null); setLoadError(error.message); }).finally(() => setLoading(false));
+  }, [slug]);
   async function startQuiz() {
+    if (STATIC_DEMO) {
+      document.getElementById('quiz')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
     if (!user) return window.location.assign('/login');
     try { const { quiz: data } = await api(`/destinations/${slug}/quiz`); setQuiz(data); setAnswers({}); setResult(null); document.getElementById('quiz')?.scrollIntoView({ behavior: 'smooth' }); }
     catch (error) { window.alert(error.message); }
@@ -167,7 +199,7 @@ function DetailPage() {
     <section className="detail-hero"><div><div className="detail-image"><Image src={destination.coverImage} alt={`${destination.name} — ${imageAttributions[destination.slug]?.place || destination.province}`} /><span className="image-label">VIỆT NAM · {destination.province}</span></div>{imageAttributions[destination.slug] && <p className="photo-credit">Ảnh: <a href={imageAttributions[destination.slug].source} target="_blank" rel="noreferrer">{imageAttributions[destination.slug].creator} · {imageAttributions[destination.slug].license}</a></p>}</div><div className="detail-intro"><p className="eyebrow">{destination.province} / {destination.moods?.[0]?.name || 'KHÁM PHÁ'}</p><h1>{destination.name}<br /><em>đang chờ bạn.</em></h1><p>{destination.description}</p><div className="fact-row"><div><span>THỜI ĐIỂM ĐẸP</span><b>{destination.bestTime || 'Quanh năm'}</b></div><div><span>THỜI GIAN GỢI Ý</span><b>{destination.duration || '2–3 ngày'}</b></div><div><span>NGÂN SÁCH</span><b>{destination.budget || 'Trung bình'}</b></div></div><button className="button" onClick={startQuiz}><Stamp size={17} /> Thử thách nhận dấu mộc</button></div></section>
     <section className="story-section"><div><p className="eyebrow">MỘT CHÚT VỀ NƠI NÀY</p><h2>Không chỉ là<br /><em>một điểm đến.</em></h2></div><p>{destination.description} {destination.shortDescription} Hãy dành thời gian đi chậm, trò chuyện với người địa phương và lưu lại những khoảnh khắc của riêng bạn.</p></section>
     {destination.highlights && <section className="destination-notes"><div className="destination-note-grid"><div><p className="eyebrow">ĐỪNG BỎ LỠ</p><h3>Những nơi <em>đáng ghé.</em></h3><ul>{destination.highlights.attractions?.map((place) => <li key={place}><MapPin size={14} /> {place}</li>)}</ul></div><div><p className="eyebrow">NẾM THỬ ĐỊA PHƯƠNG</p><h3>Một chút <em>hương vị.</em></h3><ul>{destination.highlights.cuisine?.map((food) => <li key={food}><Leaf size={14} /> {food}</li>)}</ul></div></div></section>}
-    <section className="detail-callout"><div><p className="eyebrow">MANG THEO MỘT KỶ NIỆM</p><h2>Bạn đã sẵn sàng<br /><em>nhận dấu mộc chưa?</em></h2><p>Trả lời 10 câu hỏi về nơi này. Đạt từ 70% để thêm dấu mộc vào hộ chiếu.</p></div><div className="quiz-card" id="quiz">{result ? <div className="quiz-result"><span className="result-icon">{result.passed ? <Check /> : <Stamp />}</span><p className="eyebrow">{result.passed ? 'DẤU MỘC ĐÃ ĐƯỢC GHI NHẬN' : 'THỬ LẠI LẦN NỮA NHÉ'}</p><h3>{result.score}%</h3><p>{result.correct}/{result.totalQuestions} câu trả lời đúng. {result.passed ? 'Hãy mở hộ chiếu để xem bộ sưu tập.' : 'Bạn cần đạt ít nhất 70%.'}</p><button className="text-link" onClick={startQuiz}>Làm lại quiz <ArrowRight size={15} /></button></div> : quiz ? <form onSubmit={submitQuiz}><div className="quiz-card-top"><span>QUIZ / {quiz.questions.length} CÂU</span><button type="button" className="icon-button" onClick={() => setQuiz(null)} aria-label="Đóng quiz"><X size={17} /></button></div><h3>{quiz.title}</h3><div className="quiz-questions">{quiz.questions.map((q, i) => <fieldset key={q.id}><legend><span>{String(i+1).padStart(2,'0')}</span>{q.question}</legend>{q.options.map((option) => <label className="quiz-option" key={option.id}><input type="radio" name={`question-${q.id}`} checked={answers[q.id] === option.id} onChange={() => setAnswers((a) => ({ ...a, [q.id]: option.id }))} /><span>{option.optionText}</span></label>)}</fieldset>)}</div><button className="button" disabled={quizLoading || Object.keys(answers).length < quiz.questions.length}>{quizLoading ? 'Đang chấm...' : 'Nộp câu trả lời'} <ArrowRight size={16} /></button></form> : <div className="quiz-start"><span className="quiz-seal"><Stamp /></span><p className="eyebrow">THỬ THÁCH KHÁM PHÁ</p><h3>10 câu hỏi nhỏ,<br /><em>một dấu mộc của riêng bạn.</em></h3><p>Đạt 70% để lưu dấu mộc vào hộ chiếu số.</p><button className="button" onClick={startQuiz}>Bắt đầu quiz <ArrowRight size={16} /></button></div>}</div></section>
+    <section className="detail-callout"><div><p className="eyebrow">MANG THEO MỘT KỶ NIỆM</p><h2>Bạn đã sẵn sàng<br /><em>nhận dấu mộc chưa?</em></h2><p>Trả lời 10 câu hỏi về nơi này. Đạt từ 70% để thêm dấu mộc vào hộ chiếu.</p></div><div className="quiz-card" id="quiz">{STATIC_DEMO ? <div className="quiz-start"><span className="quiz-seal"><Stamp /></span><p className="eyebrow">BẢN XEM TRƯỚC TĨNH</p><h3>Quiz và dấu mộc cần<br /><em>backend hoạt động.</em></h3><p>Bạn có thể xem giao diện, nhưng bản GitHub Pages không lưu tài khoản hoặc điểm quiz.</p></div> : result ? <div className="quiz-result"><span className="result-icon">{result.passed ? <Check /> : <Stamp />}</span><p className="eyebrow">{result.passed ? 'DẤU MỘC ĐÃ ĐƯỢC GHI NHẬN' : 'THỬ LẠI LẦN NỮA NHÉ'}</p><h3>{result.score}%</h3><p>{result.correct}/{result.totalQuestions} câu trả lời đúng. {result.passed ? 'Hãy mở hộ chiếu để xem bộ sưu tập.' : 'Bạn cần đạt ít nhất 70%.'}</p><button className="text-link" onClick={startQuiz}>Làm lại quiz <ArrowRight size={15} /></button></div> : quiz ? <form onSubmit={submitQuiz}><div className="quiz-card-top"><span>QUIZ / {quiz.questions.length} CÂU</span><button type="button" className="icon-button" onClick={() => setQuiz(null)} aria-label="Đóng quiz"><X size={17} /></button></div><h3>{quiz.title}</h3><div className="quiz-questions">{quiz.questions.map((q, i) => <fieldset key={q.id}><legend><span>{String(i+1).padStart(2,'0')}</span>{q.question}</legend>{q.options.map((option) => <label className="quiz-option" key={option.id}><input type="radio" name={`question-${q.id}`} checked={answers[q.id] === option.id} onChange={() => setAnswers((a) => ({ ...a, [q.id]: option.id }))} /><span>{option.optionText}</span></label>)}</fieldset>)}</div><button className="button" disabled={quizLoading || Object.keys(answers).length < quiz.questions.length}>{quizLoading ? 'Đang chấm...' : 'Nộp câu trả lời'} <ArrowRight size={16} /></button></form> : <div className="quiz-start"><span className="quiz-seal"><Stamp /></span><p className="eyebrow">THỬ THÁCH KHÁM PHÁ</p><h3>10 câu hỏi nhỏ,<br /><em>một dấu mộc của riêng bạn.</em></h3><p>Đạt 70% để lưu dấu mộc vào hộ chiếu số.</p><button className="button" onClick={startQuiz}>Bắt đầu quiz <ArrowRight size={16} /></button></div>}</div></section>
   </div></Layout>;
 }
 
@@ -179,6 +211,7 @@ function AuthPage({ mode = 'login' }) {
   const navigate = useNavigate();
   const isRegister = mode === 'register';
   if (user) return <Navigate to="/passport" replace />;
+  if (STATIC_DEMO) return <Layout><section className="static-feature wrap"><p className="eyebrow">GITHUB PAGES / BẢN XEM TRƯỚC</p><h1>Đây là bản<br /><em>trình diễn giao diện.</em></h1><p>GitHub Pages chỉ lưu trữ frontend tĩnh. Đăng nhập, hộ chiếu cá nhân, quiz và lưu hành trình cần backend Express cùng PostgreSQL đang chạy.</p><Link className="button" to="/destinations">Tiếp tục khám phá <ArrowRight size={16} /></Link></section></Layout>;
   async function submit(e) {
     e.preventDefault(); setError(''); setBusy(true);
     try {

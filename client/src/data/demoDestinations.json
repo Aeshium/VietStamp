@@ -1,0 +1,138 @@
+[
+  {
+    "id": 1,
+    "slug": "da-lat",
+    "name": "Đà Lạt",
+    "province": "Lâm Đồng",
+    "shortDescription": "Thành phố của rừng thông, hoa và khí hậu se lạnh.",
+    "description": "Đà Lạt là điểm nghỉ dưỡng với đồi thông, hồ nước, kiến trúc cổ và những khu vườn hoa.",
+    "coverImage": "/images/destinations/da-lat.jpg",
+    "bestTime": "Tháng 11 – Tháng 4",
+    "budget": "Trung bình",
+    "duration": "2–3 ngày",
+    "moods": [{ "slug": "relax", "name": "Relax" }],
+    "highlights": {
+      "attractions": ["Hồ Xuân Hương", "Thung lũng Tình Yêu", "Ga Đà Lạt"],
+      "cuisine": ["Bánh căn", "Bánh ướt lòng gà", "Atisô"]
+    }
+  },
+  {
+    "id": 2,
+    "slug": "phu-quoc",
+    "name": "Phú Quốc",
+    "province": "An Giang",
+    "shortDescription": "Biển đảo nhiệt đới với hoàng hôn rực rỡ.",
+    "description": "Phú Quốc nổi bật với bãi biển, rừng nguyên sinh, làng chài và ẩm thực hải sản.",
+    "coverImage": "/images/destinations/phu-quoc.jpg",
+    "bestTime": "Tháng 11 – Tháng 4",
+    "budget": "Trung bình",
+    "duration": "3–4 ngày",
+    "moods": [{ "slug": "relax", "name": "Relax" }],
+    "highlights": {
+      "attractions": ["Bãi Sao", "Vườn quốc gia Phú Quốc", "Dinh Cậu"],
+      "cuisine": ["Gỏi cá trích", "Bún quậy", "Nhum biển"]
+    }
+  },
+  {
+    "id": 3,
+    "slug": "ha-giang",
+    "name": "Hà Giang",
+    "province": "Tuyên Quang",
+    "shortDescription": "Cao nguyên đá và cung đường đèo hùng vĩ.",
+    "description": "Hà Giang đưa du khách qua cao nguyên đá Đồng Văn, núi non, làng bản và cung đường đèo phía Bắc.",
+    "coverImage": "https://upload.wikimedia.org/wikipedia/commons/2/2f/%C4%90%C3%A8o_M%C3%A3_P%C3%AC_L%C3%A8ng.jpg",
+    "bestTime": "Tháng 9 – Tháng 11",
+    "budget": "Tiết kiệm",
+    "duration": "3–5 ngày",
+    "moods": [{ "slug": "adventure", "name": "Adventure" }],
+    "highlights": {
+      "attractions": ["Cao nguyên đá Đồng Văn", "Đèo Mã Pí Lèng", "Cột cờ Lũng Cú"],
+      "cuisine": ["Thắng cố", "Cháo ấu tẩu", "Bánh tam giác mạch"]
+    }
+  },
+  {
+    "id": 4,
+    "slug": "sa-pa",
+    "name": "Sa Pa",
+    "province": "Lào Cai",
+    "shortDescription": "Ruộng bậc thang và bản làng trong sương.",
+    "description": "Sa Pa nổi tiếng với ruộng bậc thang, núi rừng, khí hậu mát và văn hóa các dân tộc.",
+    "coverImage": "https://upload.wikimedia.org/wikipedia/commons/5/56/Sa_Pa.jpg",
+    "bestTime": "Tháng 9 – Tháng 11",
+    "budget": "Trung bình",
+    "duration": "2–3 ngày",
+    "moods": [{ "slug": "adventure", "name": "Adventure" }],
+    "highlights": {
+      "attractions": ["Fansipan", "Bản Cát Cát", "Thung lũng Mường Hoa"],
+      "cuisine": ["Thắng cố", "Cá hồi Sa Pa", "Cơm lam"]
+    }
+  },
+  {
+    "id": 5,
+    "slug": "hoi-an",
+    "name": "Hội An",
+    "province": "Đà Nẵng",
+    "shortDescription": "Phố cổ ven sông giữa đèn lồng và di sản.",
+    "description": "Hội An là đô thị cổ với kiến trúc phố cổ, đèn lồng, sông Hoài và ẩm thực đặc sắc.",
+    "coverImage": "/images/destinations/hoi-an.jpg",
+    "bestTime": "Tháng 2 – Tháng 8",
+    "budget": "Trung bình",
+    "duration": "2–3 ngày",
+    "moods": [{ "slug": "nostalgia", "name": "Nostalgia" }],
+    "highlights": {
+      "attractions": ["Chùa Cầu", "Nhà cổ Tấn Ký", "Hội quán Phúc Kiến"],
+      "cuisine": ["Cao lầu", "Mì Quảng", "Bánh mì Hội An"]
+    }
+  },
+  {
+    "id": 6,
+    "slug": "hue",
+    "name": "Huế",
+    "province": "Thành phố Huế",
+    "shortDescription": "Kinh đô cổ với cung đình và sông Hương.",
+    "description": "Huế lưu giữ di sản cung đình, lăng tẩm, chùa chiền và tinh hoa ẩm thực cung đình.",
+    "coverImage": "/images/destinations/hue.jpg",
+    "bestTime": "Tháng 1 – Tháng 8",
+    "budget": "Tiết kiệm",
+    "duration": "2–3 ngày",
+    "moods": [{ "slug": "nostalgia", "name": "Nostalgia" }],
+    "highlights": {
+      "attractions": ["Đại Nội Huế", "Lăng Khải Định", "Chùa Thiên Mụ"],
+      "cuisine": ["Bún bò Huế", "Cơm hến", "Bánh bèo"]
+    }
+  },
+  {
+    "id": 7,
+    "slug": "ha-long",
+    "name": "Hạ Long",
+    "province": "Quảng Ninh",
+    "shortDescription": "Vịnh biển với hàng nghìn đảo đá vôi.",
+    "description": "Vịnh Hạ Long có cảnh quan đảo đá vôi, hang động và hoạt động chèo thuyền kayak.",
+    "coverImage": "https://upload.wikimedia.org/wikipedia/commons/7/79/Ha_Long_Bay_in_2019.jpg",
+    "bestTime": "Tháng 10 – Tháng 4",
+    "budget": "Trung bình",
+    "duration": "2–3 ngày",
+    "moods": [{ "slug": "scenic", "name": "Scenic" }],
+    "highlights": {
+      "attractions": ["Vịnh Hạ Long", "Hang Sửng Sốt", "Đảo Ti Tốp"],
+      "cuisine": ["Chả mực Hạ Long", "Sam biển", "Ngán biển"]
+    }
+  },
+  {
+    "id": 8,
+    "slug": "ninh-binh",
+    "name": "Ninh Bình",
+    "province": "Ninh Bình",
+    "shortDescription": "Đầm nước và núi đá vôi hữu tình.",
+    "description": "Ninh Bình nổi bật với Tràng An, Tam Cốc, hang động, đền chùa và cảnh quan karst.",
+    "coverImage": "https://upload.wikimedia.org/wikipedia/commons/0/08/Muaxuantamcoc.jpg",
+    "bestTime": "Tháng 10 – Tháng 4",
+    "budget": "Tiết kiệm",
+    "duration": "2–3 ngày",
+    "moods": [{ "slug": "scenic", "name": "Scenic" }],
+    "highlights": {
+      "attractions": ["Quần thể danh thắng Tràng An", "Tam Cốc – Bích Động", "Cố đô Hoa Lư"],
+      "cuisine": ["Thịt dê núi", "Cơm cháy", "Miến lươn"]
+    }
+  }
+]

@@ -9,6 +9,10 @@ export function AuthProvider({ children }) {
   const [authError, setAuthError] = useState('');
 
   useEffect(() => {
+    if (import.meta.env.VITE_STATIC_DEMO === 'true') {
+      setLoading(false);
+      return;
+    }
     api('/auth/me')
       .then(({ user: current }) => { setUser(current); setAuthError(''); })
       .catch((error) => {

@@ -30,6 +30,16 @@ API health: http://localhost:3000/api/health
 
 Trong PowerShell trên máy này, dùng `npm.cmd` thay cho `npm` nếu execution policy chặn `npm.ps1`.
 
+## Bản xem trước trên GitHub Pages
+
+Trang tĩnh được xuất bản tại https://aeshium.github.io/VietStamp/ sau khi bật Pages:
+
+1. Mở **Settings → Pages** trong repository.
+2. Ở **Build and deployment**, chọn **GitHub Actions** làm nguồn.
+3. Push thay đổi lên nhánh `main` (hoặc chạy thủ công workflow **Deploy GitHub Pages** trong tab **Actions**).
+
+Workflow `.github/workflows/deploy-pages.yml` sẽ build frontend và tự triển khai thư mục `client/dist`. Bản Pages chỉ là bản xem trước giao diện: danh sách, bộ lọc, trang chi tiết và ảnh điểm đến hoạt động; đăng nhập, hộ chiếu cá nhân, chấm quiz, yêu thích và lưu hồ sơ/lịch trình cần Express cùng PostgreSQL, nên không hoạt động trên hosting tĩnh. Chạy `npm run dev` để dùng đầy đủ tính năng với backend local.
+
 ## Kiểm tra
 
 ```powershell
