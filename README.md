@@ -1,6 +1,6 @@
 # VietStamp
 
-VietStamp là website khám phá du lịch Việt Nam theo tâm trạng, sưu tập dấu mộc hộ chiếu số và lưu lịch trình cá nhân.
+VietStamp là website khám phá du lịch Việt Nam theo tâm trạng, đọc stories văn hóa, sưu tập dấu mộc hộ chiếu số và lưu lịch trình cá nhân trong thư viện/nhật ký.
 
 ## Yêu cầu
 
@@ -13,6 +13,8 @@ VietStamp là website khám phá du lịch Việt Nam theo tâm trạng, sưu t�
 1. Cấu hình `server/.env` theo `server/.env.example`. Không commit file `.env`.
 2. Cài dependencies tại thư mục gốc bằng `npm install`, sau đó chạy `npm install --prefix client` và `npm install --prefix server`.
 3. Đồng bộ schema và dữ liệu khởi tạo:
+
+   Chỉ chạy các lệnh dưới đây khi `DATABASE_URL` đang trỏ tới PostgreSQL local. Không chạy `db:push` hoặc seed với URL Supabase Production.
 
    ```powershell
    npm run db:push --prefix server
@@ -38,7 +40,11 @@ Trang tĩnh được xuất bản tại https://aeshium.github.io/VietStamp/ sau
 2. Ở **Build and deployment**, chọn **GitHub Actions** làm nguồn.
 3. Push thay đổi lên nhánh `main` (hoặc chạy thủ công workflow **Deploy GitHub Pages** trong tab **Actions**).
 
-Workflow `.github/workflows/deploy-pages.yml` sẽ build frontend và tự triển khai thư mục `client/dist`. Bản Pages chỉ là bản xem trước giao diện: danh sách, bộ lọc, trang chi tiết và ảnh điểm đến hoạt động; đăng nhập, hộ chiếu cá nhân, chấm quiz, yêu thích và lưu hồ sơ/lịch trình cần Express cùng PostgreSQL, nên không hoạt động trên hosting tĩnh. Chạy `npm run dev` để dùng đầy đủ tính năng với backend local.
+Workflow `.github/workflows/deploy-pages.yml` sẽ build frontend và tự triển khai thư mục `client/dist`. Bản Pages có danh sách/lọc điểm đến, trang chi tiết, Stories & Culture và Hidden Vietnam; các nội dung biên tập công khai được đóng gói cùng frontend. Đăng nhập, hộ chiếu cá nhân, chấm quiz, yêu thích và lưu hồ sơ/lịch trình cần Express cùng PostgreSQL, nên không hoạt động trên hosting tĩnh. Chạy `npm run dev` để dùng đầy đủ tính năng với backend local.
+
+## Hạ tầng Vercel và Storage (Phase 1A–1E)
+
+Repository đã chuẩn bị Express Function tại `api/[...path].js`, SPA fallback/build trong `vercel.json`, và pool PostgreSQL riêng cho local/Vercel. Cấu hình này chưa được triển khai hoặc kết nối Supabase; Vercel environment variables cũng chưa được cấu hình trong dashboard. Preview và Production sẽ cùng dùng Supabase Production, nên dữ liệu không được cô lập. Không chạy migration hoặc seed tự động khi deploy. Xem [hướng dẫn triển khai](docs/DEPLOYMENT.md) và [environment variables](docs/ENVIRONMENT.md).
 
 ## Kiểm tra
 
@@ -58,6 +64,9 @@ PostgreSQL local được quản lý bằng Drizzle ORM. `db:push` phù hợp ch
 - [Tổng quan và tính năng](docs/PROJECT-OVERVIEW.md)
 - [Kiến trúc](docs/ARCHITECTURE.md)
 - [Database và API](docs/DATABASE-API.md)
+- [Environment variables](docs/ENVIRONMENT.md)
+- [Triển khai Vercel](docs/DEPLOYMENT.md)
+- [Supabase Storage](docs/STORAGE.md)
 - [Hướng dẫn UI/UX](docs/UI-UX-GUIDELINES.md)
 - [Nguồn và giấy phép ảnh](docs/IMAGE-CREDITS.md)
 - [Quy trình nhóm](docs/TEAM-WORKFLOW.md)

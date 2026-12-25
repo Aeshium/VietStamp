@@ -1,13 +1,14 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eq } from 'drizzle-orm';
-import app from '../src/app.js';
+import { eq, inArray } from 'drizzle-orm';
+import app from '../../api/[...path].js';
 import { db } from '../src/db/index.js';
 import * as schema from '../src/db/schema/index.js';
 
 let server;
 let baseUrl;
 let createdUserId;
+const createdCommunityUserIds = [];
 
 before(async () => {
   server = app.listen(0);
@@ -16,6 +17,10 @@ before(async () => {
 });
 
 after(async () => {
+  if (createdCommunityUserIds.length) {
+    await db.delete(schema.posts).where(inArray(schema.posts.authorId, createdCommunityUserIds));
+    await db.delete(schema.users).where(inArray(schema.users.id, createdCommunityUserIds));
+  }
   if (createdUserId) await db.delete(schema.users).where(eq(schema.users.id, createdUserId));
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
@@ -30,6 +35,38 @@ test('protected passport endpoint rejects unauthenticated requests', async () =>
   const response = await fetch(`${baseUrl}/api/users/me/passport`);
   assert.equal(response.status, 401);
   assert.equal((await response.json()).message, 'Yêu cầu đăng nhập.');
+});
+
+test('unsafe API requests reject missing and cross-origin Origin headers', async () => {
+  const missingOrigin = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST' });
+  assert.equal(missingOrigin.status, 403);
+
+  const crossOrigin = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: { Origin: 'https://attacker.example' },
+  });
+  assert.equal(crossOrigin.status, 403);
+
+  const sameOrigin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { Origin: baseUrl, 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(sameOrigin.status, 400);
+});
+
+test('local Vite origin can make credentialed CORS requests', async () => {
+  const response = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'http://localhost:5173',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type',
+    },
+  });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+  assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
 });
 
 test('destination API returns the seeded collection and does not expose quiz answers', async () => {
@@ -48,12 +85,221 @@ test('destination API returns the seeded collection and does not expose quiz ans
   assert.ok(quiz.questions.every((question) => question.options.every((option) => !('isCorrect' in option))));
 });
 
+test('public story API supports detail, destination filtering, search, and not-found responses', async () => {
+  const response = await fetch(`${baseUrl}/api/stories`);
+  assert.equal(response.status, 200);
+  const { stories } = await response.json();
+  assert.ok(stories.length >= 3);
+  assert.ok(stories.every((story) => story.sources.length > 0));
+
+  const byDestination = await (await fetch(`${baseUrl}/api/stories?destination=hue`)).json();
+  assert.ok(byDestination.stories.length > 0);
+  assert.ok(byDestination.stories.every((story) => story.destinationSlug === 'hue'));
+
+  const byCategory = await (await fetch(`${baseUrl}/api/stories?category=${encodeURIComponent(stories[0].category)}`)).json();
+  assert.ok(byCategory.stories.length > 0);
+  assert.ok(byCategory.stories.every((story) => story.category === stories[0].category));
+
+  const search = await (await fetch(`${baseUrl}/api/stories?search=Nh%C3%A3%20nh%E1%BA%A1c`)).json();
+  assert.equal(search.stories[0].slug, 'nha-nhac-cung-dinh-hue');
+
+  const detail = await fetch(`${baseUrl}/api/stories/nha-nhac-cung-dinh-hue`);
+  assert.equal(detail.status, 200);
+  assert.equal((await detail.json()).story.destinationSlug, 'hue');
+  assert.equal((await fetch(`${baseUrl}/api/stories/missing-story`)).status, 404);
+});
+
+test('Hidden Vietnam API returns curated places linked to known destinations and sources', async () => {
+  const response = await fetch(`${baseUrl}/api/hidden-vietnam`);
+  assert.equal(response.status, 200);
+  const { places } = await response.json();
+  assert.ok(places.length >= 3);
+  assert.ok(places.every((place) => place.destinationSlug && place.source.url.startsWith('https://')));
+  const { destinations } = await (await fetch(`${baseUrl}/api/destinations`)).json();
+  const destinationSlugs = new Set(destinations.map((destination) => destination.slug));
+  assert.ok(places.every((place) => destinationSlugs.has(place.destinationSlug)));
+});
+
+test('community posts stay private until moderator approval and preserve the published revision', async () => {
+  const register = async (role = 'member') => {
+    const username = `community_${role}_${Date.now()}_${createdCommunityUserIds.length}`;
+    const response = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({
+        username,
+        email: `${username}@example.test`,
+        displayName: `Community ${role}`,
+        password: 'test-password-123',
+        confirmPassword: 'test-password-123',
+      }),
+    });
+    assert.equal(response.status, 201);
+    const { user } = await response.json();
+    createdCommunityUserIds.push(user.id);
+    if (role === 'moderator') {
+      await db.update(schema.users).set({ role }).where(eq(schema.users.id, user.id));
+    }
+    return { user, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  };
+  const member = await register();
+  const moderator = await register('moderator');
+  const request = (cookie, path, options = {}) => fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      Origin: baseUrl,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      Cookie: cookie,
+      ...options.headers,
+    },
+  });
+  assert.equal((await fetch(`${baseUrl}/api/posts`, {
+    method: 'POST',
+    headers: { Origin: baseUrl },
+  })).status, 401);
+  assert.equal(member.user.role, 'member');
+
+  const categories = await (await fetch(`${baseUrl}/api/post-categories`)).json();
+  assert.ok(categories.categories.some((category) => category.slug === 'experience'));
+  const destinations = await (await fetch(`${baseUrl}/api/destinations`)).json();
+  const destinationId = destinations.destinations[0].id;
+  const draftResponse = await request(member.cookie, '/api/posts', {
+    method: 'POST',
+    body: JSON.stringify({
+      title: 'Một buổi sáng ở miền núi',
+      body: 'Tôi bắt đầu hành trình từ sớm và ghi lại những điều mình đã trải nghiệm.',
+      categorySlug: 'experience',
+      destinationId,
+      action: 'draft',
+      role: 'admin',
+    }),
+  });
+  assert.equal(draftResponse.status, 201);
+  const { post } = await draftResponse.json();
+  assert.equal(post.status, 'draft');
+  const draftNotPublic = await fetch(`${baseUrl}/api/posts/${post.id}`);
+  assert.equal(draftNotPublic.status, 404);
+
+  const submission = await request(member.cookie, `/api/posts/${post.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      title: 'Một buổi sáng ở miền núi',
+      body: 'Tôi bắt đầu hành trình từ sớm và ghi lại những điều mình đã trải nghiệm.',
+      categorySlug: 'experience',
+      destinationId,
+      action: 'submit',
+    }),
+  });
+  assert.equal(submission.status, 200);
+  const pendingAuthorPost = await (await request(member.cookie, `/api/posts/${post.id}`)).json();
+  assert.ok(Number.isFinite(Date.parse(pendingAuthorPost.post.createdAt)));
+  assert.equal((await request(member.cookie, '/api/moderation/posts/pending')).status, 403);
+  const feedBeforeApproval = await (await fetch(`${baseUrl}/api/posts`)).json();
+  assert.equal(feedBeforeApproval.posts.some((item) => item.id === post.id), false);
+
+  const pending = await (await request(moderator.cookie, '/api/moderation/posts/pending')).json();
+  assert.ok(pending.posts.some((item) => item.id === post.id));
+  assert.equal((await request(moderator.cookie, `/api/moderation/posts/${post.id}/approve`, { method: 'PATCH' })).status, 200);
+  const published = await (await fetch(`${baseUrl}/api/posts/${post.id}`)).json();
+  assert.equal(published.post.revision.title, 'Một buổi sáng ở miền núi');
+  const authorPublished = await (await request(member.cookie, `/api/posts/${post.id}`)).json();
+  assert.equal(authorPublished.post.category.slug, 'experience');
+
+  const edit = await request(member.cookie, `/api/posts/${post.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      title: 'Hành trình được cập nhật',
+      body: 'Tôi chỉnh sửa ghi chép sau chuyến đi và gửi lại để được xem xét.',
+      categorySlug: 'experience',
+      destinationId,
+      action: 'submit',
+    }),
+  });
+  assert.equal(edit.status, 200);
+  const authorView = await (await request(member.cookie, `/api/posts/${post.id}`)).json();
+  assert.equal(authorView.post.revision.title, 'Hành trình được cập nhật');
+  const stillPublished = await (await fetch(`${baseUrl}/api/posts/${post.id}`)).json();
+  assert.equal(stillPublished.post.revision.title, 'Một buổi sáng ở miền núi');
+  assert.equal((await request(moderator.cookie, `/api/moderation/posts/${post.id}/reject`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reason: 'Vui lòng bổ sung thêm ngữ cảnh.' }),
+  })).status, 200);
+  const afterRejection = await (await fetch(`${baseUrl}/api/posts/${post.id}`)).json();
+  assert.equal(afterRejection.post.revision.title, 'Một buổi sáng ở miền núi');
+
+  const anonymousComment = await fetch(`${baseUrl}/api/posts/${post.id}/comments`);
+  assert.equal(anonymousComment.status, 200);
+  assert.deepEqual((await anonymousComment.json()).comments, []);
+  assert.equal((await request(member.cookie, `/api/posts/${post.id}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ body: 'Một bình luận thử nghiệm.' }),
+  })).status, 201);
+  const comments = await (await fetch(`${baseUrl}/api/posts/${post.id}/comments`)).json();
+  assert.equal(comments.comments.length, 1);
+  const [comment] = comments.comments;
+  assert.equal(comment.authorId, member.user.id);
+  assert.equal((await request(moderator.cookie, `/api/posts/${post.id}/comments/${comment.id}`, {
+    method: 'DELETE',
+  })).status, 404);
+
+  assert.equal((await request(member.cookie, `/api/posts/${post.id}/like`, { method: 'POST' })).status, 200);
+  assert.equal((await request(member.cookie, `/api/posts/${post.id}/like`, { method: 'POST' })).status, 200);
+  assert.equal((await request(member.cookie, `/api/posts/${post.id}/bookmark`, { method: 'POST' })).status, 200);
+  const interactedPost = await (await request(moderator.cookie, `/api/posts/${post.id}`)).json();
+  assert.equal(interactedPost.post.likeCount, 1);
+  assert.equal(interactedPost.post.commentCount, 1);
+  assert.equal(interactedPost.post.isLiked, false);
+  assert.equal(interactedPost.post.isBookmarked, false);
+  const memberFeed = await (await request(member.cookie, '/api/posts')).json();
+  const memberPost = memberFeed.posts.find((item) => item.id === post.id);
+  assert.equal(memberPost.isLiked, true);
+  assert.equal(memberPost.isBookmarked, true);
+  const bookmarks = await (await request(member.cookie, '/api/users/me/bookmarks')).json();
+  assert.equal(bookmarks.bookmarks[0].id, post.id);
+
+  const reportComment = await request(moderator.cookie, `/api/posts/${post.id}/comments/${comment.id}/reports`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'harassment', details: 'Nội dung cần moderator xem xét.' }),
+  });
+  assert.equal(reportComment.status, 201);
+  assert.equal((await request(moderator.cookie, `/api/posts/${post.id}/comments/${comment.id}/reports`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'harassment' }),
+  })).status, 409);
+  const reportQueue = await (await request(moderator.cookie, '/api/moderation/reports/pending')).json();
+  assert.ok(reportQueue.reports.some((report) => report.commentId === comment.id));
+  const [reported] = reportQueue.reports.filter((report) => report.commentId === comment.id);
+  assert.equal((await request(moderator.cookie, `/api/moderation/reports/${reported.id}/resolve`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'hide' }),
+  })).status, 200);
+  assert.deepEqual((await (await fetch(`${baseUrl}/api/posts/${post.id}/comments`)).json()).comments, []);
+
+  const reportPost = await request(moderator.cookie, `/api/posts/${post.id}/reports`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: 'other' }),
+  });
+  assert.equal(reportPost.status, 201);
+  const postReportQueue = await (await request(moderator.cookie, '/api/moderation/reports/pending')).json();
+  const postReport = postReportQueue.reports.find((report) => report.postId === post.id && report.commentId === null);
+  assert.ok(postReport);
+  assert.equal((await request(moderator.cookie, `/api/moderation/reports/${postReport.id}/resolve`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'dismiss' }),
+  })).status, 200);
+  assert.equal((await request(member.cookie, `/api/posts/${post.id}/like`, { method: 'DELETE' })).status, 204);
+  assert.equal((await request(member.cookie, `/api/posts/${post.id}/bookmark`, { method: 'DELETE' })).status, 204);
+  assert.equal((await request(member.cookie, `/api/posts/${post.id}/comments/${comment.id}`, {
+    method: 'DELETE',
+  })).status, 204);
+});
+
 test('account, quiz, stamp, favorite, profile, and itinerary flows work with a database session', async () => {
   const username = `test_${Date.now()}`;
   const email = `${username}@example.test`;
   const registerResponse = await fetch(`${baseUrl}/api/auth/register`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
     body: JSON.stringify({
       username,
       email,
@@ -66,15 +312,28 @@ test('account, quiz, stamp, favorite, profile, and itinerary flows work with a d
   const { user } = await registerResponse.json();
   createdUserId = user.id;
   assert.equal('passwordHash' in user, false);
-  const cookie = registerResponse.headers.get('set-cookie')?.split(';')[0];
+  let cookie = registerResponse.headers.get('set-cookie')?.split(';')[0];
   assert.ok(cookie);
+  const registrationCookie = cookie;
+  const registrationSetCookie = registerResponse.headers.get('set-cookie');
+  assert.match(registrationSetCookie, /HttpOnly/i);
+  assert.match(registrationSetCookie, /SameSite=Lax/i);
 
   const request = (path, options = {}) => fetch(`${baseUrl}${path}`, {
     ...options,
-    headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), Cookie: cookie, ...options.headers },
+    headers: { Origin: baseUrl, ...(options.body ? { 'Content-Type': 'application/json' } : {}), Cookie: cookie, ...options.headers },
   });
 
   assert.equal((await request('/api/auth/me')).status, 200);
+  const loginResponse = await request('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ identifier: email, password: 'test-password-123' }),
+  });
+  assert.equal(loginResponse.status, 200);
+  cookie = loginResponse.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  assert.notEqual(cookie, registrationCookie);
+  assert.equal((await request('/api/auth/me', { headers: { Cookie: registrationCookie } })).status, 401);
   const destinations = await (await request('/api/destinations')).json();
   const destination = destinations.destinations[0];
   const [quiz] = await db.select().from(schema.quizzes).where(eq(schema.quizzes.destinationId, destination.id));
@@ -107,6 +366,10 @@ test('account, quiz, stamp, favorite, profile, and itinerary flows work with a d
 
   const passport = await (await request('/api/users/me/passport')).json();
   assert.equal(passport.count, 1);
+  const quizHistory = await (await request('/api/users/me/quiz-history')).json();
+  assert.equal(quizHistory.attempts.length, 3);
+  assert.ok(quizHistory.attempts.every((attempt) => attempt.destinationSlug === destination.slug));
+  assert.equal((await request('/api/users/me/achievements')).status, 200);
   assert.equal((await request(`/api/favorites/${destination.id}`, { method: 'POST' })).status, 201);
   const favorites = await (await request('/api/users/me/favorites')).json();
   assert.equal(favorites.favorites[0].destinationId, destination.id);
@@ -124,6 +387,8 @@ test('account, quiz, stamp, favorite, profile, and itinerary flows work with a d
   });
   assert.equal(createdItinerary.status, 201);
   const { itinerary } = await createdItinerary.json();
+  const libraryItineraries = await (await request('/api/users/me/itineraries')).json();
+  assert.ok(libraryItineraries.itineraries.some((item) => item.id === itinerary.id));
   const updatedItinerary = await request(`/api/users/me/itineraries/${itinerary.id}`, {
     method: 'PUT',
     body: JSON.stringify({ title: 'Đã cập nhật', days: 2 }),

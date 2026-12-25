@@ -8,6 +8,41 @@
       "when": 1798045185508,
       "tag": "0000_regular_war_machine",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798137514587,
+      "tag": "0001_outgoing_scarecrow",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798137726575,
+      "tag": "0002_parched_overlord",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798139656243,
+      "tag": "0003_bored_mad_thinker",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798209233719,
+      "tag": "0004_omniscient_doorman",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798210057059,
+      "tag": "0005_session_store",
+      "breakpoints": true
     }
   ]
 }

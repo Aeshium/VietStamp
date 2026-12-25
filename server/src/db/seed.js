@@ -1,7 +1,8 @@
 import 'dotenv/config';
 import pg from 'pg';
+import { getDatabasePoolOptions } from './pool-config.js';
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const pool = new pg.Pool(getDatabasePoolOptions());
 
 const destinations = [
   { slug: 'da-lat', name: 'Đà Lạt', province: 'Lâm Đồng', shortDescription: 'Thành phố của rừng thông, hoa và khí hậu se lạnh.', description: 'Đà Lạt là điểm nghỉ dưỡng với đồi thông, hồ nước, kiến trúc cổ và những khu vườn hoa.', bestTime: 'Tháng 11 – Tháng 4', budget: 'Trung bình', duration: '2–3 ngày', mood: 'relax', highlights: { attractions: ['Hồ Xuân Hương', 'Thung lũng Tình Yêu', 'Ga Đà Lạt'], cuisine: ['Bánh căn', 'Bánh ướt lòng gà', 'Atisô'] } },
