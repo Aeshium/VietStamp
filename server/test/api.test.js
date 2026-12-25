@@ -1,7 +1,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { eq, inArray } from 'drizzle-orm';
-import app from '../../api/[...path].js';
+import handler from '../../api/[...path].js';
 import { db } from '../src/db/index.js';
 import * as schema from '../src/db/schema/index.js';
 
@@ -11,7 +12,8 @@ let createdUserId;
 const createdCommunityUserIds = [];
 
 before(async () => {
-  server = app.listen(0);
+  server = createServer(handler);
+  server.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
@@ -35,6 +37,13 @@ test('protected passport endpoint rejects unauthenticated requests', async () =>
   const response = await fetch(`${baseUrl}/api/users/me/passport`);
   assert.equal(response.status, 401);
   assert.equal((await response.json()).message, 'Yêu cầu đăng nhập.');
+});
+
+test('Vercel catch-all rewrite restores nested API paths', async () => {
+  const response = await fetch(`${baseUrl}/api/[...path]?__path=auth/me`);
+  assert.equal(response.status, 401);
+  assert.match(response.headers.get('content-type'), /application\/json/);
+  assert.deepEqual(await response.json(), { message: 'Chưa đăng nhập.' });
 });
 
 test('unsafe API requests reject missing and cross-origin Origin headers', async () => {

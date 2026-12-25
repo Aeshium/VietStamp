@@ -9,7 +9,7 @@ Repository đã có cấu hình build Vite và SPA fallback trong `vercel.json`.
 - Kết nối repository VietStamp với Vercel và đặt Root Directory là thư mục gốc repository.
 - Giữ lệnh cài đặt/build/output theo `vercel.json`; lệnh cài đặt dùng lockfile riêng ở root, `client/` và `server/`.
 - Dùng Vercel Node.js Functions mặc định.
-- Các route frontend được rewrite về `index.html`; route `/api/...` được xử lý bởi Express Function.
+- Rewrite `/api/...` chuyển mọi đường dẫn API, kể cả đường dẫn nhiều đoạn như `/api/auth/me`, vào Express catch-all Function và khôi phục URL gốc trước khi Express xử lý. Các route frontend được rewrite về `index.html`.
 - Không xóa hoặc thay thế GitHub Pages workflow; GitHub Pages vẫn là static preview riêng.
 
 ## Environment, database và dữ liệu dùng chung

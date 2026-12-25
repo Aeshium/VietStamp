@@ -5,6 +5,10 @@
   "outputDirectory": "client/dist",
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "/api/[...path]?__path=$1"
+    },
+    {
       "source": "/:path((?!api/).*)",
       "destination": "/index.html"
     }
