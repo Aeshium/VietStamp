@@ -9,6 +9,10 @@ import { z } from 'zod';
 import { eq, and, ilike, or, inArray, ne } from 'drizzle-orm';
 import { db, pool } from './db/index.js';
 import * as schema from './db/schema/index.js';
+import { getSessionStoreConfig } from './auth/session-store-config.js';
+import { getSessionCookieOptions, isDeploymentEnvironment, isTrustedRequestOrigin } from './auth/request-security.js';
+import { editorialStories, hiddenPlaces } from '../../shared/editorial-content.js';
+import communityRouter from './community/router.js';
 
 const app = express();
 const PgSession = pgSessionFactory(session);
@@ -18,18 +22,26 @@ if (!process.env.DATABASE_URL || !process.env.SESSION_SECRET || process.env.SESS
 }
 
 app.set('trust proxy', 1);
-app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
+if (!isDeploymentEnvironment()) app.use(cors({ origin: 'http://localhost:5173', credentials: true }));
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const requestOrigin = `${req.protocol}://${req.get('host')}`;
+  if (!isTrustedRequestOrigin(req.get('origin'), requestOrigin)) {
+    return res.status(403).json({ message: 'Nguồn yêu cầu không hợp lệ.' });
+  }
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(session({
-  store: new PgSession({ pool, tableName: 'session', createTableIfMissing: true }),
+  store: new PgSession({ pool, tableName: 'session', ...getSessionStoreConfig() }),
   secret: process.env.SESSION_SECRET,
   name: process.env.SESSION_COOKIE_NAME || 'vietstamp.sid',
   resave: false,
   saveUninitialized: false,
-  cookie: { httpOnly: true, sameSite: 'lax', secure: false, maxAge: 1000 * 60 * 60 * 24 * 7 },
+  cookie: getSessionCookieOptions(),
 }));
 
-const authLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true });
+const authLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 
 const requireAuth = (req, res, next) => {
   if (!req.session.userId) return res.status(401).json({ message: 'Yêu cầu đăng nhập.' });
@@ -42,6 +54,7 @@ const safeUser = (user) => user ? {
   email: user.email,
   displayName: user.displayName,
   avatar: user.avatar,
+  role: user.role,
   createdAt: user.createdAt,
 } : null;
 
@@ -97,7 +110,7 @@ app.post('/api/auth/login', authLimit, async (req, res, next) => {
 app.post('/api/auth/logout', (req, res, next) => {
   req.session.destroy((error) => {
     if (error) return next(error);
-    res.clearCookie(process.env.SESSION_COOKIE_NAME || 'vietstamp.sid');
+    res.clearCookie(process.env.SESSION_COOKIE_NAME || 'vietstamp.sid', getSessionCookieOptions());
     res.status(204).end();
   });
 });
@@ -112,6 +125,27 @@ app.get('/api/auth/me', async (req, res, next) => {
 
 app.get('/api/moods', async (_req, res, next) => {
   try { res.json({ moods: await db.select().from(schema.moods).orderBy(schema.moods.id) }); } catch (e) { next(e); }
+});
+
+app.get('/api/stories', (req, res) => {
+  const destination = typeof req.query.destination === 'string' ? req.query.destination.trim() : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().toLocaleLowerCase('vi') : '';
+  const stories = editorialStories.filter((story) =>
+    (!destination || story.destinationSlug === destination)
+    && (!category || story.category === category)
+    && (!search || `${story.title} ${story.excerpt} ${story.category}`.toLocaleLowerCase('vi').includes(search)));
+  res.json({ stories });
+});
+
+app.get('/api/stories/:slug', (req, res) => {
+  const [story] = editorialStories.filter((item) => item.slug === req.params.slug);
+  if (!story) return res.status(404).json({ message: 'Không tìm thấy câu chuyện.' });
+  res.json({ story });
+});
+
+app.get('/api/hidden-vietnam', (_req, res) => {
+  res.json({ places: hiddenPlaces });
 });
 
 app.get('/api/destinations', async (req, res, next) => {
@@ -318,6 +352,8 @@ app.delete('/api/users/me/itineraries/:id', requireAuth, async (req, res, next) 
     res.status(204).end();
   } catch (e) { next(e); }
 });
+
+app.use('/api', communityRouter);
 
 app.use((error, _req, res, _next) => {
   if (error?.name === 'ZodError') return res.status(400).json({ message: error.issues?.[0]?.message || 'Dữ liệu không hợp lệ.' });

@@ -1,0 +1,1 @@
+ALTER TABLE "storage_assets" ADD CONSTRAINT "storage_assets_documents_private_check" CHECK ("storage_assets"."bucket" <> 'documents' or "storage_assets"."visibility" = 'private');
