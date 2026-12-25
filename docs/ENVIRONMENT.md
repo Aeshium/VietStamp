@@ -32,12 +32,12 @@ Login and registration are limited to 30 requests per 15 minutes per running ser
 
 The installed `pg`/Drizzle node-postgres path issues unnamed queries by default, and the repository has no explicit Drizzle `.prepare()` calls. This fits the transaction pooler's prepared-statement limitation as currently used; do not add named prepared queries without re-evaluating the connection mode. This is a source-level assessment only, not a successful Supabase connection test.
 
-The repository does not store or pull Vercel environment values. Phase 5 readiness work has not configured the Vercel dashboard or connected to Supabase.
+The repository does not store or pull Vercel environment values. On 2026-12-25, the shared Supabase Production database was connected for an approved schema and seed operation. Vercel environment values remain managed in the dashboard; the Vercel runtime has not been independently verified. GitHub currently reports a GitHub Pages deployment for `main`.
 
 Do not configure Storage credentials or enable Storage uploads yet: no buckets have been created or verified. See [STORAGE.md](STORAGE.md) for the private-bucket plan.
 
 ## Database changes
 
-Deployments build the frontend only; they do not run Drizzle migrations, `db:push`, or seed scripts. Automatic session-table creation is enabled only outside deployment/production; migration `0005_session_store.sql` provisions the `session` table required for Vercel authentication. It is additive and has been applied/verified against the existing local table; it has not been applied to Supabase.
+Deployments build the frontend only; they do not run Drizzle migrations, `db:push`, or seed scripts. Automatic session-table creation is enabled only outside deployment/production; migration `0005_session_store.sql` provisions the `session` table required for Vercel authentication. Migrations `0000`–`0005` were applied to a fresh local test database and the empty Supabase Production database after backup confirmation. The official seed was then imported transactionally: 4 moods, 8 destinations, 8 destination-mood links, 8 quizzes, 80 questions, 320 options, 5 achievements, and 6 community categories. No users, sessions, test/community records, or Storage objects were imported.
 
 Before any Production migration, test the generated migration on local PostgreSQL, verify a current backup and rollback plan, and obtain explicit approval to apply it. Do not point a local migration command at the shared Production URL unless executing that approved procedure.

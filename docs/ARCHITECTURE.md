@@ -14,13 +14,13 @@ Stories & Culture và Hidden Vietnam dùng dữ liệu chỉ đọc trong `share
 
 Thư viện và Nhật ký cá nhân là các trang yêu cầu đăng nhập. Chúng tổng hợp favorites, itineraries, passport stamps, quiz history và achievements qua các API `/api/users/me/*` hiện có; backend chỉ trả dữ liệu của `req.session.userId`. Không phát sinh bảng mới hoặc thay đổi schema cho hai trang này.
 
-Storage dùng SDK chỉ ở backend; năm bucket đề xuất giữ private, metadata được lưu trong `storage_assets`, và quyền public/pending/private được kiểm tra trước khi backend tạo signed URL. Migration metadata đã được áp dụng trên PostgreSQL local; chưa có route upload, credential, bucket thật hay kết nối Supabase. Xem [STORAGE.md](STORAGE.md).
+Storage dùng SDK chỉ ở backend; năm bucket đề xuất giữ private, metadata được lưu trong `storage_assets`, và quyền public/pending/private được kiểm tra trước khi backend tạo signed URL. Migration metadata đã được áp dụng trên PostgreSQL local và Supabase; chưa có route upload, Storage credential hoặc bucket thật. Xem [STORAGE.md](STORAGE.md).
 
 Community Phase 4A–4B hỗ trợ bài viết văn bản, revision, bản nháp, gửi duyệt, comments, likes, bookmarks và báo cáo nội dung. Feed chỉ trả bản đã duyệt; bình luận/like/bookmark chỉ áp dụng với bài đang công khai. Báo cáo bài viết hoặc bình luận được moderator/admin xem xét; thao tác ẩn được ghi audit log, nội dung bị ẩn không xuất hiện ở public API. Bookmark chỉ hiện trong thư viện của người lưu. Role kiểm duyệt lấy từ database. Upload ảnh và collections chưa triển khai; upload vẫn chờ cấu hình Storage riêng.
 
 Đăng nhập và đăng ký giới hạn 30 request mỗi 15 phút. Rate limiter dùng bộ nhớ theo từng Function instance, không phải giới hạn toàn hệ thống hoặc kho phân tán.
 
-Vercel Preview và Production dùng chung Supabase Production database theo quyết định môi trường. Vì vậy dữ liệu không được cô lập; không tự động chạy migration hoặc seed khi deploy. `server/src/db/pool-config.js` cấu hình pool tối đa 1 kết nối trên mỗi Vercel Function instance và 10 kết nối local theo mặc định. Vercel dùng Supabase transaction pooler; cần tính tổng kết nối trên tất cả instance, không chỉ pool của một instance. Secure cookies và Origin-based CSRF protection được triển khai ở Phase 1C; Vercel runtime vẫn chưa được xác minh.
+Vercel Preview và Production dùng chung Supabase Production database theo quyết định môi trường. Vì vậy dữ liệu không được cô lập; không tự động chạy migration hoặc seed khi deploy. `server/src/db/pool-config.js` cấu hình pool tối đa 1 kết nối trên mỗi Vercel Function instance và 10 kết nối local theo mặc định. Vercel dùng Supabase transaction pooler; cần tính tổng kết nối trên tất cả instance, không chỉ pool của một instance. Secure cookies và Origin-based CSRF protection được triển khai ở Phase 1C; Vercel runtime vẫn chưa được xác minh. GitHub Pages hiện phục vụ frontend tĩnh, không cung cấp Express API.
 
 ## Quy tắc
 

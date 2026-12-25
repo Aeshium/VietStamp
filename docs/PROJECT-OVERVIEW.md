@@ -22,7 +22,7 @@ Nội dung Stories & Culture và Hidden Vietnam hiện là dữ liệu biên t�
 
 Thư viện và Nhật ký cá nhân dùng các bản ghi đã lưu qua API hiện có (favorites, itineraries, community bookmarks, stamps, quiz attempts và achievements), nên dữ liệu tiếp tục được bảo vệ bằng session và lưu ở PostgreSQL. Collections tùy chỉnh và ghi chú tự do trong nhật ký chưa triển khai.
 
-Community hiện chỉ nhận bài viết văn bản. Upload ảnh và collections tùy chỉnh chưa triển khai. Migration community đã được áp dụng vào PostgreSQL local; chưa kết nối hoặc thay đổi Supabase.
+Community hiện chỉ nhận bài viết văn bản. Upload ảnh và collections tùy chỉnh chưa triển khai. Migrations community đã được áp dụng vào PostgreSQL local và Supabase Production; dữ liệu users/community chưa được nhập.
 
 ## Lưu ý dữ liệu
 

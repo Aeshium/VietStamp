@@ -36,56 +36,69 @@ const shuffleOptions = (correct, distractors) => {
 };
 
 async function seed() {
-  const moods = [
-    ['relax','Relax','Thư giãn và trải nghiệm yên bình'],
-    ['adventure','Adventure','Khám phá và phiêu lưu'],
-    ['nostalgia','Nostalgia','Di sản lịch sử và văn hóa'],
-    ['scenic','Scenic','Khung cảnh thiên nhiên'],
-  ];
-  for (const [slug,name,description] of moods) {
-    await pool.query('INSERT INTO moods(slug,name,description) VALUES ($1,$2,$3) ON CONFLICT (slug) DO NOTHING', [slug,name,description]);
-  }
-  for (const d of destinations) {
-    const { rows:[dest] } = await pool.query(`INSERT INTO destinations(slug,name,province,short_description,description,cover_image,best_time,budget,duration,highlights)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (slug) DO UPDATE SET
-      name=EXCLUDED.name, province=EXCLUDED.province, short_description=EXCLUDED.short_description,
-      description=EXCLUDED.description, cover_image=EXCLUDED.cover_image, best_time=EXCLUDED.best_time,
-      budget=EXCLUDED.budget, duration=EXCLUDED.duration, highlights=EXCLUDED.highlights RETURNING id`,
-    [d.slug,d.name,d.province,d.shortDescription,d.description,destinationImages[d.slug],d.bestTime,d.budget,d.duration,d.highlights ? { attractions: d.highlights.attractions, cuisine: d.highlights.cuisine } : null]);
-    const { rows:[mood] } = await pool.query('SELECT id FROM moods WHERE slug=$1', [d.mood]);
-    await pool.query('INSERT INTO destination_moods(destination_id,mood_id) SELECT $1,$2 WHERE NOT EXISTS (SELECT 1 FROM destination_moods WHERE destination_id=$1 AND mood_id=$2)', [dest.id,mood.id]);
-    const { rows:[quiz] } = await pool.query(`INSERT INTO quizzes(destination_id,title,description,passing_score)
-      SELECT $1,$2,$3,70 WHERE NOT EXISTS (SELECT 1 FROM quizzes WHERE destination_id=$1) RETURNING id`, [dest.id, `Khám phá ${d.name}`, `10 câu hỏi nhanh về ${d.name}`]);
-    if (!quiz) continue;
-    const templates = [
-      [`${d.name} thuộc tỉnh/thành nào?`, d.province, ['Hà Nội','Đà Nẵng','TP. Hồ Chí Minh']],
-      [`Loại hình cảnh quan nổi bật ở ${d.name} là gì?`, d.mood === 'scenic' ? 'Thiên nhiên' : d.mood === 'nostalgia' ? 'Di sản văn hóa' : d.mood === 'adventure' ? 'Núi rừng và cung đường khám phá' : 'Nghỉ dưỡng thiên nhiên', ['Khu công nghiệp','Đô thị đông đúc','Sa mạc']],
-      [`Thời điểm tham quan thường gợi ý cho ${d.name} là gì?`, d.bestTime, ['Tháng 1 – Tháng 2','Tháng 5 – Tháng 6','Suốt cả năm']],
-      [`Câu nào mô tả đúng ${d.name}?`, d.shortDescription, ['Thành phố sa mạc','Trung tâm thương mại','Vùng hải đảo nhân tạo']],
-      [`Nhu cầu du lịch phù hợp để khám phá ${d.name}?`, d.mood === 'relax' ? 'Nghỉ dưỡng và thư giãn' : d.mood === 'adventure' ? 'Phiêu lưu và khám phá' : d.mood === 'nostalgia' ? 'Tìm hiểu lịch sử và văn hóa' : 'Ngắm cảnh thiên nhiên', ['Mua sắm công nghiệp','Thể thao điện tử','Chứng khoán']],
-      [`Ngôn ngữ chính khi du lịch tại ${d.name} là gì?`, 'Tiếng Việt', ['Tiếng Anh','Tiếng Pháp','Tiếng Nhật']],
-      [`Để đến ${d.name}, du khách nên chuẩn bị điều gì?`, 'Kế hoạch và trang phục phù hợp thời tiết', ['Không cần chuẩn bị','Chỉ mang quần áo đen','Không tra cứu thời tiết']],
-      [`Quãng thời gian gợi ý khám phá ${d.name} là?`, d.duration, ['1 giờ','1 tháng','6 tháng']],
-      [`Tính chất du lịch chính nên ưu tiên ở ${d.name} là?`, d.mood === 'nostalgia' ? 'Văn hóa, di sản' : d.mood === 'adventure' ? 'Khám phá, trải nghiệm' : d.mood === 'scenic' ? 'Cảnh quan, thiên nhiên' : 'Thư giãn, nghỉ dưỡng', ['Mua sắm đại trà','Công nghệ','Tài chính']],
-      [`${d.name} thuộc quốc gia nào?`, 'Việt Nam', ['Thái Lan','Malaysia','Indonesia']],
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const moods = [
+      ['relax','Relax','Thư giãn và trải nghiệm yên bình'],
+      ['adventure','Adventure','Khám phá và phiêu lưu'],
+      ['nostalgia','Nostalgia','Di sản lịch sử và văn hóa'],
+      ['scenic','Scenic','Khung cảnh thiên nhiên'],
     ];
-    for (let i=0;i<templates.length;i++) {
-      const [question,correct,distractors] = templates[i];
-      const { rows:[q] } = await pool.query('INSERT INTO quiz_questions(quiz_id,question,explanation,order_index) VALUES ($1,$2,$3,$4) RETURNING id', [quiz.id,question,`Thông tin tham khảo dành cho ${d.name}.`,i+1]);
-      const options = shuffleOptions(correct,distractors);
-      for (let oi=0;oi<options.length;oi++) await pool.query('INSERT INTO quiz_options(question_id,option_text,order_index,is_correct) VALUES ($1,$2,$3,$4)', [q.id,options[oi].text,oi+1,options[oi].correct]);
+    for (const [slug,name,description] of moods) {
+      await client.query('INSERT INTO moods(slug,name,description) VALUES ($1,$2,$3) ON CONFLICT (slug) DO NOTHING', [slug,name,description]);
     }
+    for (const d of destinations) {
+      const { rows:[dest] } = await client.query(`INSERT INTO destinations(slug,name,province,short_description,description,cover_image,best_time,budget,duration,highlights)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (slug) DO UPDATE SET
+        name=EXCLUDED.name, province=EXCLUDED.province, short_description=EXCLUDED.short_description,
+        description=EXCLUDED.description, cover_image=EXCLUDED.cover_image, best_time=EXCLUDED.best_time,
+        budget=EXCLUDED.budget, duration=EXCLUDED.duration, highlights=EXCLUDED.highlights RETURNING id`,
+      [d.slug,d.name,d.province,d.shortDescription,d.description,destinationImages[d.slug],d.bestTime,d.budget,d.duration,d.highlights ? { attractions: d.highlights.attractions, cuisine: d.highlights.cuisine } : null]);
+      const { rows:[mood] } = await client.query('SELECT id FROM moods WHERE slug=$1', [d.mood]);
+      await client.query('INSERT INTO destination_moods(destination_id,mood_id) SELECT $1,$2 WHERE NOT EXISTS (SELECT 1 FROM destination_moods WHERE destination_id=$1 AND mood_id=$2)', [dest.id,mood.id]);
+      const { rows:[quiz] } = await client.query(`INSERT INTO quizzes(destination_id,title,description,passing_score)
+        SELECT $1,$2,$3,70 WHERE NOT EXISTS (SELECT 1 FROM quizzes WHERE destination_id=$1) RETURNING id`, [dest.id, `Khám phá ${d.name}`, `10 câu hỏi nhanh về ${d.name}`]);
+      if (!quiz) continue;
+      const templates = [
+        [`${d.name} thuộc tỉnh/thành nào?`, d.province, ['Hà Nội','Đà Nẵng','TP. Hồ Chí Minh']],
+        [`Loại hình cảnh quan nổi bật ở ${d.name} là gì?`, d.mood === 'scenic' ? 'Thiên nhiên' : d.mood === 'nostalgia' ? 'Di sản văn hóa' : d.mood === 'adventure' ? 'Núi rừng và cung đường khám phá' : 'Nghỉ dưỡng thiên nhiên', ['Khu công nghiệp','Đô thị đông đúc','Sa mạc']],
+        [`Thời điểm tham quan thường gợi ý cho ${d.name} là gì?`, d.bestTime, ['Tháng 1 – Tháng 2','Tháng 5 – Tháng 6','Suốt cả năm']],
+        [`Câu nào mô tả đúng ${d.name}?`, d.shortDescription, ['Thành phố sa mạc','Trung tâm thương mại','Vùng hải đảo nhân tạo']],
+        [`Nhu cầu du lịch phù hợp để khám phá ${d.name}?`, d.mood === 'relax' ? 'Nghỉ dưỡng và thư giãn' : d.mood === 'adventure' ? 'Phiêu lưu và khám phá' : d.mood === 'nostalgia' ? 'Tìm hiểu lịch sử và văn hóa' : 'Ngắm cảnh thiên nhiên', ['Mua sắm công nghiệp','Thể thao điện tử','Chứng khoán']],
+        [`Ngôn ngữ chính khi du lịch tại ${d.name} là gì?`, 'Tiếng Việt', ['Tiếng Anh','Tiếng Pháp','Tiếng Nhật']],
+        [`Để đến ${d.name}, du khách nên chuẩn bị điều gì?`, 'Kế hoạch và trang phục phù hợp thời tiết', ['Không cần chuẩn bị','Chỉ mang quần áo đen','Không tra cứu thời tiết']],
+        [`Quãng thời gian gợi ý khám phá ${d.name} là?`, d.duration, ['1 giờ','1 tháng','6 tháng']],
+        [`Tính chất du lịch chính nên ưu tiên ở ${d.name} là?`, d.mood === 'nostalgia' ? 'Văn hóa, di sản' : d.mood === 'adventure' ? 'Khám phá, trải nghiệm' : d.mood === 'scenic' ? 'Cảnh quan, thiên nhiên' : 'Thư giãn, nghỉ dưỡng', ['Mua sắm đại trà','Công nghệ','Tài chính']],
+        [`${d.name} thuộc quốc gia nào?`, 'Việt Nam', ['Thái Lan','Malaysia','Indonesia']],
+      ];
+      for (let i=0;i<templates.length;i++) {
+        const [question,correct,distractors] = templates[i];
+        const { rows:[q] } = await client.query('INSERT INTO quiz_questions(quiz_id,question,explanation,order_index) VALUES ($1,$2,$3,$4) RETURNING id', [quiz.id,question,`Thông tin tham khảo dành cho ${d.name}.`,i+1]);
+        const options = shuffleOptions(correct,distractors);
+        for (let oi=0;oi<options.length;oi++) await client.query('INSERT INTO quiz_options(question_id,option_text,order_index,is_correct) VALUES ($1,$2,$3,$4)', [q.id,options[oi].text,oi+1,options[oi].correct]);
+      }
+    }
+    const achievements = [
+      ['beginner-traveler','Beginner Traveler','Earn 2 stamps','seed'],
+      ['explorer','Explorer','Earn 5 stamps','seed'],
+      ['vietnam-ambassador','Vietnam Ambassador','Collect all 8 stamps','seed'],
+      ['mood-explorer','Mood Explorer','Collect a stamp from each mood','seed'],
+      ['perfect-traveler','Perfect Traveler','Complete all 8 destinations','seed'],
+    ];
+    for (const [code,name,description,icon] of achievements) await client.query('INSERT INTO achievements(code,name,description,icon) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [code,name,description,icon]);
+    await client.query('COMMIT');
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      throw new AggregateError([error, rollbackError], 'Seed failed and rollback also failed.');
+    }
+    throw error;
+  } finally {
+    client.release();
   }
-  const achievements = [
-    ['beginner-traveler','Beginner Traveler','Earn 2 stamps','seed'],
-    ['explorer','Explorer','Earn 5 stamps','seed'],
-    ['vietnam-ambassador','Vietnam Ambassador','Collect all 8 stamps','seed'],
-    ['mood-explorer','Mood Explorer','Collect a stamp from each mood','seed'],
-    ['perfect-traveler','Perfect Traveler','Complete all 8 destinations','seed'],
-  ];
-  for (const [code,name,description,icon] of achievements) await pool.query('INSERT INTO achievements(code,name,description,icon) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [code,name,description,icon]);
   console.log('Seed completed.');
-  await pool.end();
 }
 
-seed().catch(async (error) => { console.error(error); await pool.end(); process.exit(1); });
+seed().then(() => pool.end()).catch(async (error) => { console.error(error); await pool.end(); process.exit(1); });

@@ -18,14 +18,16 @@ Preview và Production **cùng kết nối một Supabase Production database**.
 
 Vercel Functions dùng Supabase shared transaction pooler và `DATABASE_POOL_MAX=1` cho mỗi Function instance. Đây không phải giới hạn tổng kết nối toàn hệ thống: Vercel có thể chạy nhiều instance. Xem [ENVIRONMENT.md](ENVIRONMENT.md) để biết biến môi trường cần cấu hình riêng trong Preview và Production. Không ghi database credentials hoặc session secrets vào repository.
 
-Không chạy Drizzle migration, `db:push` hoặc seed tự động trong build/deploy. Migration `0005_session_store.sql` bổ sung bảng PostgreSQL-backed session mà Vercel cần vì runtime deployment không tự tạo bảng. Migration đã được áp dụng và xác minh với bảng session local hiện có; chưa áp dụng lên Supabase. Mọi migration Production cần được kiểm tra trên PostgreSQL local trước, có backup và rollback plan, rồi mới được phê duyệt và thực hiện riêng. Chưa cấu hình Supabase/Vercel dashboard và chưa xác minh kết nối Supabase.
+Không chạy Drizzle migration, `db:push` hoặc seed tự động trong build/deploy. Migrations `0000`–`0005` đã được thử trên DB local mới, rồi áp dụng lên Supabase Production sau khi xác nhận backup. Seed nội dung chính thức cũng đã chạy theo transaction; không nhập users, sessions, dữ liệu thử nghiệm/community hay Storage objects. Những thao tác này không tự chạy khi deploy.
+
+Người dùng đã báo `main` được deploy. GitHub ghi nhận deployment của `main` ở môi trường GitHub Pages; Vercel runtime chưa được xác minh. GitHub Pages chỉ phục vụ frontend tĩnh, không chạy Express Function `/api`.
 
 ## Chưa xác minh
 
-- Đã thử `vercel dev --local`, nhưng CLI dừng trước khi khởi động vì Windows từ chối tạo symlink trong cache của Vercel (`EPERM`). Do đó chưa xác minh route runtime qua Vercel; chưa triển khai hoặc liên kết project/domain.
+- Đã thử `vercel dev --local`, nhưng CLI dừng trước khi khởi động vì Windows từ chối tạo symlink trong cache của Vercel (`EPERM`). Do đó chưa xác minh route runtime, body parsing hay session persistence qua Vercel.
 - Chưa kiểm tra request thực tế qua Vercel routing, body parsing hay session persistence giữa các Function invocation.
-- Chưa xác minh thông tin pooler thực tế của Supabase project hoặc kết nối từ Vercel.
+- Kết nối Supabase Transaction Pooler đã được xác minh bằng truy vấn chỉ-đọc và migration/seed đã hoàn tất; Vercel Function vẫn chưa được xác minh kết nối tới database.
 - Cookie Secure, same-origin CORS policy và Origin validation đã được triển khai; mới kiểm thử qua local runtime. Chưa xác minh các thuộc tính này trên Vercel.
 - Rate limit đăng nhập/đăng ký dùng memory store theo từng Function instance, không có phối hợp toàn hệ thống.
-- Supabase Storage client, private-bucket policy, file validation và metadata migration đã được chuẩn bị; chưa có credential, bucket, upload route hoặc kết nối Storage thực tế.
-- Cấu hình này không tự chạy migration/seed và không thay đổi Supabase.
+- Supabase Storage client, private-bucket policy và file validation đã được chuẩn bị; chưa có bucket, upload route hoặc kết nối Storage thực tế. Bảng metadata `storage_assets` đã được tạo bởi migrations.
+- Cấu hình build/deploy không tự chạy migration hoặc seed.

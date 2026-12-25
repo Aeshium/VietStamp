@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The backend has a server-only Supabase client, upload validation, metadata persistence, access checks, and signed-read URL helpers. There is no upload route or community upload workflow yet. No Supabase credentials are configured, no bucket has been created, and this code has not connected to Supabase.
+The backend has a server-only Supabase client, upload validation, metadata persistence, access checks, and signed-read URL helpers. There is no upload route or community upload workflow yet. The database schema is present in Supabase, but no Storage bucket has been created and the Storage client has not connected to Supabase.
 
 The proposed bucket names follow `Prompt2.md`. Create each bucket as **private** when Storage is explicitly configured. Never enable public bucket access for pending content or documents. The service-role key is used only by backend code; never expose it through Vite or send it to the browser.
 
@@ -34,4 +34,4 @@ The storage service uploads first, then persists metadata in PostgreSQL. If meta
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are optional until the Storage service is used. They are server-only; the service-role key is a secret. The client is created on demand, so the app can continue to start locally without Storage credentials.
 
-The additive `storage_assets` migrations `0001` and `0002` have been applied on local PostgreSQL. Storage service behavior is covered by the test suite, but no real Supabase connection or upload was attempted. The migrations have **not** been applied to Supabase. Review backup and rollback plans and verify the local schema before any Production change; Preview and Production share the same Supabase database. Do not run migrations automatically during deployment.
+The `storage_assets` table and constraints from migrations `0001` and `0002` have been applied on local PostgreSQL and Supabase. Storage service behavior is covered by tests, but no real Supabase Storage connection or upload was attempted. No bucket or object was created. Preview and Production share the same Supabase database; do not run migrations or seed automatically during deployment.
