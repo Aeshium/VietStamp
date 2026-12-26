@@ -10,14 +10,15 @@ import { eq, and, ilike, or, inArray, ne } from 'drizzle-orm';
 import { db, pool } from './db/index.js';
 import * as schema from './db/schema/index.js';
 import { getSessionStoreConfig } from './auth/session-store-config.js';
-import { getSessionCookieOptions, isDeploymentEnvironment, isTrustedRequestOrigin } from './auth/request-security.js';
+import { getSessionCookieOptions, getSessionSecret, isDeploymentEnvironment, isTrustedRequestOrigin } from './auth/request-security.js';
 import { editorialStories, hiddenPlaces } from '../../shared/editorial-content.js';
 import communityRouter from './community/router.js';
 
 const app = express();
 const PgSession = pgSessionFactory(session);
 
-if (!process.env.DATABASE_URL || !process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
+const sessionSecret = getSessionSecret();
+if (!process.env.DATABASE_URL || !sessionSecret || sessionSecret.length < 32) {
   throw new Error('DATABASE_URL and a SESSION_SECRET of at least 32 characters are required.');
 }
 
@@ -34,7 +35,7 @@ app.use('/api', (req, res, next) => {
 app.use(express.json({ limit: '1mb' }));
 app.use(session({
   store: new PgSession({ pool, tableName: 'session', ...getSessionStoreConfig() }),
-  secret: process.env.SESSION_SECRET,
+  secret: sessionSecret,
   name: process.env.SESSION_COOKIE_NAME || 'vietstamp.sid',
   resave: false,
   saveUninitialized: false,

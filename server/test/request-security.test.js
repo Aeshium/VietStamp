@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getSessionCookieOptions, isDeploymentEnvironment, isTrustedRequestOrigin } from '../src/auth/request-security.js';
+import { getSessionCookieOptions, getSessionSecret, isDeploymentEnvironment, isTrustedRequestOrigin } from '../src/auth/request-security.js';
+
+test('session secret supports the standard and preview/production variable names', () => {
+  assert.equal(getSessionSecret({ SESSION_SECRET: 'standard-secret-value-with-32-characters' }), 'standard-secret-value-with-32-characters');
+  assert.equal(getSessionSecret({ VERCEL_ENV: 'preview', SESSION_SECRET_PREVIEW: 'preview-secret-value-with-32-characters' }), 'preview-secret-value-with-32-characters');
+  assert.equal(getSessionSecret({ SESSION_SECRET_PRODUCTION: 'production-secret-value-with-32-characters' }), 'production-secret-value-with-32-characters');
+});
 
 test('session cookie is secure in Vercel and production, while retaining safe local development', () => {
   const local = getSessionCookieOptions({ NODE_ENV: 'development' });
