@@ -37,18 +37,59 @@ function Image({ src, alt, className = '', ...props }) {
 function Header() {
   const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [activeMenu, setActiveMenu] = useState('');
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const closeNavigation = () => { setActiveMenu(''); setMenuOpen(false); };
+  const toggleMenu = (name) => setActiveMenu((current) => current === name ? '' : name);
+  const activateMenu = (name) => {
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) setActiveMenu(name);
+    else toggleMenu(name);
+  };
+  const hoverMenu = (name) => {
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) setActiveMenu(name);
+  };
   async function onLogout() {
     setBusy(true);
     try { await logout(); navigate('/'); } catch (error) { window.alert(error.message); } finally { setBusy(false); }
   }
   return <header className="site-header">
     <Link className="brand" to="/" aria-label="VietStamp trang chủ"><span className="brand-mark">V</span><span>vietstamp<small>VIỆT NAM, THE WAY YOU FEEL</small></span></Link>
-    <button className="menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
-    <nav className={menuOpen ? 'nav open' : 'nav'}>
-      <Link to="/destinations">Điểm đến</Link><Link to="/stories">Chuyện & văn hóa</Link><Link to="/hidden-vietnam">Góc ít người biết</Link><Link to="/community">Cộng đồng</Link>{!STATIC_DEMO && <><Link to="/library">Thư viện</Link><Link to="/journal">Nhật ký</Link><Link to="/itinerary">Lên hành trình</Link><Link to="/passport">Hộ chiếu của tôi</Link>{user && ['moderator', 'admin'].includes(user.role) && <Link to="/moderation">Duyệt bài</Link>}{user?.role === 'admin' && <Link to="/admin/content">Quản trị nội dung</Link>}</>}
-      {STATIC_DEMO ? <span className="demo-badge">BẢN XEM TRƯỚC</span> : user ? <div className="nav-user"><Link to="/profile" className="avatar">{user.displayName?.[0] || 'V'}</Link><button className="text-button" onClick={onLogout} disabled={busy}><LogOut size={15} /> Thoát</button></div>
+    <button className="menu-toggle" aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'} aria-expanded={menuOpen} onClick={() => { setMenuOpen(!menuOpen); setActiveMenu(''); }}>{menuOpen ? <X /> : <Menu />}</button>
+    <nav className={menuOpen ? 'nav open' : 'nav'} onKeyDown={(event) => { if (event.key === 'Escape') setActiveMenu(''); }}>
+      <div className={`nav-menu ${activeMenu === 'discover' ? 'is-open' : ''}`} onMouseEnter={() => hoverMenu('discover')} onMouseLeave={() => setActiveMenu('')}>
+        <button type="button" className="nav-menu-trigger" aria-expanded={activeMenu === 'discover'} aria-controls="nav-discover" onClick={() => activateMenu('discover')}>Khám phá <ChevronDown size={14} /></button>
+        <div className="nav-dropdown" id="nav-discover">
+          <Link to="/destinations" onClick={closeNavigation}>Điểm đến</Link>
+          <Link to="/stories" onClick={closeNavigation}>Chuyện & văn hóa</Link>
+          <Link to="/hidden-vietnam" onClick={closeNavigation}>Góc ít người biết</Link>
+        </div>
+      </div>
+      <div className={`nav-menu ${activeMenu === 'community' ? 'is-open' : ''}`} onMouseEnter={() => hoverMenu('community')} onMouseLeave={() => setActiveMenu('')}>
+        <button type="button" className="nav-menu-trigger" aria-expanded={activeMenu === 'community'} aria-controls="nav-community" onClick={() => activateMenu('community')}>Cộng đồng <ChevronDown size={14} /></button>
+        <div className="nav-dropdown" id="nav-community">
+          <Link to="/community" onClick={closeNavigation}>Bảng tin cộng đồng</Link>
+          {user && !STATIC_DEMO && <Link to="/community/new" onClick={closeNavigation}>Viết bài</Link>}
+        </div>
+      </div>
+      {!STATIC_DEMO && user && <div className={`nav-menu ${activeMenu === 'personal' ? 'is-open' : ''}`} onMouseEnter={() => hoverMenu('personal')} onMouseLeave={() => setActiveMenu('')}>
+        <button type="button" className="nav-menu-trigger" aria-expanded={activeMenu === 'personal'} aria-controls="nav-personal" onClick={() => activateMenu('personal')}>Cá nhân <ChevronDown size={14} /></button>
+        <div className="nav-dropdown" id="nav-personal">
+          <Link to="/passport" onClick={closeNavigation}>Hộ chiếu của tôi</Link>
+          <Link to="/library" onClick={closeNavigation}>Thư viện</Link>
+          <Link to="/journal" onClick={closeNavigation}>Nhật ký</Link>
+          <Link to="/itinerary" onClick={closeNavigation}>Lên hành trình</Link>
+          <Link to="/profile" onClick={closeNavigation}>Hồ sơ</Link>
+        </div>
+      </div>}
+      {!STATIC_DEMO && user && ['moderator', 'admin'].includes(user.role) && <div className={`nav-menu ${activeMenu === 'admin' ? 'is-open' : ''}`} onMouseEnter={() => hoverMenu('admin')} onMouseLeave={() => setActiveMenu('')}>
+        <button type="button" className="nav-menu-trigger" aria-expanded={activeMenu === 'admin'} aria-controls="nav-admin" onClick={() => activateMenu('admin')}>Quản trị <ChevronDown size={14} /></button>
+        <div className="nav-dropdown" id="nav-admin">
+          <Link to="/moderation" onClick={closeNavigation}>Duyệt bài</Link>
+          {user.role === 'admin' && <Link to="/admin/content" onClick={closeNavigation}>Quản trị nội dung</Link>}
+        </div>
+      </div>}
+      {STATIC_DEMO ? <span className="demo-badge">BẢN XEM TRƯỚC</span> : user ? <div className="nav-user"><Link to="/profile" className="avatar" aria-label="Hồ sơ">{user.displayName?.[0] || 'V'}</Link><button className="text-button" onClick={onLogout} disabled={busy}><LogOut size={15} /> Thoát</button></div>
         : <Link className="button button-small" to="/login">Đăng nhập <ArrowUpRight size={15} /></Link>}
     </nav>
   </header>;
@@ -589,7 +630,7 @@ function ForgotPasswordPage() {
     try { const data = await api('/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }) }); setNotice(data.message); }
     catch (error) { setNotice(error.message); } finally { setBusy(false); }
   }
-  return <Layout><section className="auth-page wrap"><div className="auth-form-wrap"><p className="eyebrow">KHÔI PHỤC TÀI KHOẢN</p><h1>Quên<br /><em>mật khẩu?</em></h1><form className="auth-form" onSubmit={submit}><label>Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>{notice && <p className={notice.includes('tồn tại') ? 'form-success' : 'form-error'}>{notice}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Đang xử lý...' : 'Gửi yêu cầu'} <ArrowRight size={16} /></button></form><Link className="text-link" to="/login">Quay lại đăng nhập</Link></div></section></Layout>;
+  return <Layout><section className="auth-page wrap"><div className="auth-form-wrap"><p className="eyebrow">KHÔI PHỤC TÀI KHOẢN</p><h1>Quên<br /><em>mật khẩu?</em></h1><form className="auth-form" onSubmit={submit}><label>Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>{notice && <p className={notice.startsWith('Resend đã chấp nhận') ? 'form-success' : 'form-error'} role="status">{notice}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Đang xử lý...' : 'Gửi yêu cầu'} <ArrowRight size={16} /></button></form><Link className="text-link" to="/login">Quay lại đăng nhập</Link></div></section></Layout>;
 }
 
 function ResetPasswordPage() {

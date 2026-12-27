@@ -11,7 +11,7 @@ import { db, pool } from './db/index.js';
 import * as schema from './db/schema/index.js';
 import { getSessionStoreConfig } from './auth/session-store-config.js';
 import { getSessionCookieOptions, getSessionSecret, isDeploymentEnvironment, isTrustedRequestOrigin } from './auth/request-security.js';
-import { createAuthToken, sendAuthEmail } from './auth/email-service.js';
+import { createAuthToken, EmailDeliveryError, sendAuthEmail } from './auth/email-service.js';
 import { editorialStories, hiddenPlaces } from '../../shared/editorial-content.js';
 import communityRouter from './community/router.js';
 
@@ -44,6 +44,7 @@ app.use(session({
 }));
 
 const authLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
+const emailRequestLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 
 const requireAuth = (req, res, next) => {
   if (!req.session.userId) return res.status(401).json({ message: 'Yêu cầu đăng nhập.' });
@@ -134,7 +135,7 @@ app.get('/api/auth/me', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/auth/verify-email/request', requireAuth, authLimit, async (req, res, next) => {
+app.post('/api/auth/verify-email/request', requireAuth, emailRequestLimit, async (req, res, next) => {
   try {
     const [user] = await db.select().from(schema.users).where(eq(schema.users.id, req.session.userId));
     if (!user) return res.status(404).json({ message: 'Không tìm thấy tài khoản.' });
@@ -148,13 +149,24 @@ app.post('/api/auth/verify-email/request', requireAuth, authLimit, async (req, r
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
     const link = `${process.env.APP_URL || 'http://localhost:5173'}/verify-email?token=${encodeURIComponent(token)}`;
-    await sendAuthEmail({
-      to: user.email,
-      subject: 'Xác minh email VietStamp',
-      text: `Mở liên kết sau để xác minh email: ${link}`,
-      html: `<p>Mở liên kết sau để xác minh email VietStamp:</p><p><a href="${link}">${link}</a></p>`,
+    let delivery;
+    try {
+      delivery = await sendAuthEmail({
+        to: user.email,
+        subject: 'Xác minh email VietStamp',
+        text: `Mở liên kết sau để xác minh email: ${link}`,
+        html: `<p>Mở liên kết sau để xác minh email VietStamp:</p><p><a href="${link}">${link}</a></p>`,
+      });
+    } catch (error) {
+      if (!(error instanceof EmailDeliveryError)) throw error;
+      console.error('[email] Verification delivery failed:', error.message);
+      return res.status(503).json({ message: 'Không gửi được email xác minh. Vui lòng thử lại sau.', deliveryStatus: 'failed' });
+    }
+    res.json({
+      message: 'Email xác minh đã được Resend chấp nhận. Hãy kiểm tra hộp thư đến và thư rác.',
+      verificationSent: delivery.accepted,
+      deliveryStatus: 'accepted',
     });
-    res.json({ message: 'Đã tạo yêu cầu xác minh email.', verificationSent: true });
   } catch (error) { next(error); }
 });
 
@@ -175,10 +187,11 @@ app.post('/api/auth/verify-email/confirm', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-app.post('/api/auth/password/forgot', authLimit, async (req, res, next) => {
+app.post('/api/auth/password/forgot', emailRequestLimit, async (req, res, next) => {
   try {
     const data = z.object({ email: z.string().trim().email().max(255) }).parse(req.body);
     const [user] = await db.select().from(schema.users).where(eq(schema.users.email, data.email.toLowerCase()));
+    let link = '';
     if (user) {
       await db.delete(schema.authTokens).where(and(eq(schema.authTokens.userId, user.id), eq(schema.authTokens.purpose, 'password_reset')));
       const { token, tokenHash } = createAuthToken();
@@ -188,15 +201,29 @@ app.post('/api/auth/password/forgot', authLimit, async (req, res, next) => {
         tokenHash,
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       });
-      const link = `${process.env.APP_URL || 'http://localhost:5173'}/reset-password?token=${encodeURIComponent(token)}`;
-      await sendAuthEmail({
-        to: user.email,
-        subject: 'Đặt lại mật khẩu VietStamp',
-        text: `Mở liên kết sau để đặt lại mật khẩu: ${link}`,
-        html: `<p>Mở liên kết sau để đặt lại mật khẩu VietStamp:</p><p><a href="${link}">${link}</a></p>`,
-      });
+      link = `${process.env.APP_URL || 'http://localhost:5173'}/reset-password?token=${encodeURIComponent(token)}`;
     }
-    res.json({ message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được tạo.' });
+    let delivery;
+    try {
+      delivery = await sendAuthEmail({
+        to: data.email.toLowerCase(),
+        subject: 'Yêu cầu khôi phục mật khẩu VietStamp',
+        text: link
+          ? `Nếu bạn yêu cầu đặt lại mật khẩu, mở liên kết sau trong vòng 1 giờ: ${link}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.`
+          : 'Chúng tôi đã nhận yêu cầu khôi phục tài khoản này. Nếu địa chỉ email có tài khoản VietStamp, hãy sử dụng liên kết đặt lại trong email. Nếu bạn không yêu cầu, hãy bỏ qua email này.',
+        html: link
+          ? `<p>Nếu bạn yêu cầu đặt lại mật khẩu, mở liên kết sau trong vòng 1 giờ:</p><p><a href="${link}">Đặt lại mật khẩu</a></p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>`
+          : '<p>Chúng tôi đã nhận yêu cầu khôi phục tài khoản này. Nếu địa chỉ email có tài khoản VietStamp, hãy sử dụng liên kết đặt lại trong email.</p><p>Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>',
+      });
+    } catch (error) {
+      if (!(error instanceof EmailDeliveryError)) throw error;
+      console.error('[email] Password-recovery delivery failed:', error.message);
+      return res.status(503).json({ message: 'Không gửi được email khôi phục. Vui lòng thử lại sau.', deliveryStatus: 'failed' });
+    }
+    res.json({
+      message: 'Resend đã chấp nhận yêu cầu gửi email. Nếu tài khoản tồn tại, hãy kiểm tra hộp thư đến và thư rác.',
+      deliveryStatus: delivery.accepted ? 'accepted' : 'failed',
+    });
   } catch (error) { next(error); }
 });
 

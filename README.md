@@ -6,6 +6,8 @@ VietStamp là nhật ký khám phá du lịch Việt Nam theo tâm trạng. Ngư
 
 - Khám phá 8 điểm đến: Đà Lạt, Phú Quốc, Hà Giang, Sa Pa, Hội An, Huế, Hạ Long và Ninh Bình.
 - Tìm và lọc điểm đến theo từ khóa, tâm trạng, ngân sách, tỉnh/thành và thời lượng.
+- Menu điều hướng gọn theo nhóm **Khám phá**, **Cộng đồng**, **Cá nhân**, **Quản trị**; hỗ trợ chuột, bàn phím và menu chạm trên điện thoại.
+- Cỡ chữ nội dung và điều khiển được tăng để dễ đọc hơn.
 - Xem trang chi tiết: mô tả, thời điểm tham quan, thời gian gợi ý, ngân sách, địa điểm nổi bật và món ăn địa phương.
 - Xem tọa độ/bản đồ OpenStreetMap, phương tiện di chuyển và tính khoảng cách đường chim bay từ vị trí hiện tại.
 - Đọc Stories & Culture và các câu chuyện về hành trình, âm nhạc, văn hóa và con người.
@@ -56,7 +58,7 @@ VietStamp là nhật ký khám phá du lịch Việt Nam theo tâm trạng. Ngư
 5. Trong hồ sơ, chọn gửi yêu cầu xác minh email hoặc xác minh mật khẩu trực tiếp.
 6. Liên kết xác minh/đặt lại dùng token hash, có thời hạn và chỉ dùng một lần.
 
-Email được gửi qua adapter `server/src/auth/email-service.js`. Môi trường local ghi yêu cầu ra console/log; provider email thật sẽ được cấu hình sau.
+Email xác minh và khôi phục mật khẩu được gửi qua Resend bằng adapter `server/src/auth/email-service.js`. Cấu hình `RESEND_API_KEY`, `EMAIL_FROM` (địa chỉ gửi đã xác minh với Resend) và `APP_URL` trong `server/.env` hoặc môi trường deploy. API hiển thị trạng thái Resend đã chấp nhận yêu cầu; việc email vào hộp thư còn phụ thuộc cấu hình sender và nhà cung cấp nhận.
 
 ### Làm quiz và nhận dấu mộc
 
@@ -98,7 +100,7 @@ Tài khoản có role `admin` có thêm menu **Quản trị nội dung**.
 | Lịch sử quiz và huy hiệu                      | Không                 | Có                                              |
 | Tạo/sửa/xóa hành trình                        | Không                 | Có                                              |
 | Stories, Hidden Vietnam và cộng đồng          | Có nội dung công khai | Có đầy đủ luồng backend                         |
-| Xác minh email và khôi phục mật khẩu          | Không                 | Có khung API và UI; email provider chờ cấu hình |
+| Xác minh email và khôi phục mật khẩu          | Không                 | Có; gửi qua Resend khi cấu hình biến môi trường |
 | Phiên đăng nhập và xóa tài khoản              | Không                 | Có                                              |
 | Chia sẻ/thu hồi hành trình và in/PDF          | Không                 | Có                                              |
 | Bản đồ, khoảng cách và phương tiện di chuyển  | Không                 | Có khung dữ liệu và UI                          |
@@ -132,9 +134,12 @@ Bản GitHub Pages là bản xem trước giao diện và dữ liệu demo, khô
    SUPABASE_URL=postgresql://postgres:<mat-khau>@<host>:5432/postgres
    SESSION_SECRET=<chuoi-ngau-nhien-it-nhat-32-ky-tu>
    SESSION_COOKIE_NAME=vietstamp.sid
+   RESEND_API_KEY=<resend-api-key>
+   EMAIL_FROM=<dia-chi-gui-da-xac-minh>
+   APP_URL=http://localhost:5173
    ```
 
-   Runtime và Drizzle hỗ trợ `DATABASE_URL` hoặc `SUPABASE_URL`. Không commit mật khẩu, `SUPABASE_PASSWORD` hoặc `SESSION_SECRET`.
+   Runtime và Drizzle hỗ trợ `DATABASE_URL` hoặc `SUPABASE_URL`. Cấu hình email cần thiết để khôi phục mật khẩu/xác minh email; các biến này chỉ dùng phía server. Không commit mật khẩu, API key, `SUPABASE_PASSWORD` hoặc `SESSION_SECRET`.
 
 3. Đồng bộ schema và nạp dữ liệu mẫu:
 
@@ -187,7 +192,7 @@ npm test
 npm run test:e2e
 ```
 
-`npm test` chạy 28 test API/Node hiện có. `npm run test:e2e` chạy Playwright trên desktop Chrome và mobile Chrome; Playwright có cấu hình tại `client/playwright.config.js`.
+`npm test` chạy test API/Node. `npm run test:e2e` chạy Playwright trên desktop Chrome và mobile Chrome; Playwright có cấu hình tại `client/playwright.config.js`.
 
 Chi tiết test API và kết quả kiểm thử tại [docs/TEST-REPORT.md](docs/TEST-REPORT.md).
 
@@ -218,7 +223,7 @@ Luồng khung chính đã hoạt động trên môi trường local. Dữ liệu
 - Cung cấp mô tả dài/ngắn, địa điểm nổi bật, món ăn, thời điểm tham quan, tọa độ, phương tiện di chuyển và nguồn cho 8 điểm đến.
 - Cung cấp quiz mới: câu hỏi, 4 lựa chọn, đáp án đúng, giải thích, độ khó, danh mục và nguồn kiểm chứng.
 - Duyệt dữ liệu thành viên/góp sức cộng đồng.
-- Nối provider gửi email thật cho xác minh email và đặt lại mật khẩu.
+- Kiểm thử gửi email đến hộp thư thật sau khi cấu hình sender/domain trên Resend.
 - Hoàn thiện tạo migration/session account/admin cho bản deploy production.
 - Xác minh vị trí thực tế qua API bản đồ khi provider được chọn.
 - Thêm liên kết đặt dịch vụ hoặc đối tác khi dữ liệu hợp lệ.

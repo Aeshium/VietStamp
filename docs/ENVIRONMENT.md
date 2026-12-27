@@ -12,8 +12,13 @@ Copy `server/.env.example` to `server/.env`, then fill in local PostgreSQL crede
 | `DATABASE_POOL_MAX` | Optional local pool size; default is 10, valid range 1–20. |
 | `SESSION_SECRET` | Random secret, at least 32 characters. |
 | `SESSION_COOKIE_NAME` | Session cookie name; defaults to `vietstamp.sid`. |
+| `RESEND_API_KEY` | Server-only Resend API key; required for account email. |
+| `EMAIL_FROM` | Sender address verified with Resend. |
+| `APP_URL` | Public frontend origin used to create verification and reset links. |
 
 Storage is optional until configured. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are used only by the backend Storage client; the service-role key must never use a `VITE_` prefix or be sent to the browser. The client is created on demand, so these values are not needed for local startup or current API features.
+
+Password recovery and email verification send through Resend's server-side API. Set the three email variables above in local, Preview, and Production environments; never use a `VITE_` prefix for the API key. The API reports whether Resend accepted the request, not whether the recipient's mailbox ultimately delivered it. Email requests are limited to 5 per 15 minutes per running server instance.
 
 ## Vercel Preview and Production
 
@@ -28,7 +33,7 @@ Preview and Production intentionally use the **same Supabase Production database
 
 In deployment, session cookies are `Secure`, `HttpOnly`, and `SameSite=Lax`. The API uses same-origin requests and does not enable cross-origin CORS. Unsafe methods (`POST`, `PUT`, `PATCH`, and `DELETE`) require an `Origin` matching the request origin. Local development additionally allows the Vite origin `http://localhost:5173`. Browser clients meet this requirement automatically; scripts and other non-browser clients must send an explicit trusted `Origin`.
 
-Login and registration are limited to 30 requests per 15 minutes per running server instance. The limiter uses in-memory storage, so it is a basic per-instance control, not a globally coordinated Vercel rate limit.
+Login and registration are limited to 30 requests per 15 minutes per running server instance. Email requests are limited to 5 per 15 minutes. These limiters use in-memory storage, so they are basic per-instance controls, not globally coordinated Vercel rate limits.
 
 The installed `pg`/Drizzle node-postgres path issues unnamed queries by default, and the repository has no explicit Drizzle `.prepare()` calls. This fits the transaction pooler's prepared-statement limitation as currently used; do not add named prepared queries without re-evaluating the connection mode. This is a source-level assessment only, not a successful Supabase connection test.
 

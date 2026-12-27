@@ -19,3 +19,23 @@ test('password recovery and public routes render', async ({ page }) => {
   await page.goto('/shared/itinerary/not-a-real-token');
   await expect(page.getByRole('heading', { name: 'Liên kết không khả dụng' })).toBeVisible();
 });
+
+test('navigation dropdown works with mouse and Escape', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chrome');
+  await page.goto('/');
+  const communityMenu = page.getByRole('button', { name: 'Cộng đồng' });
+  await communityMenu.hover();
+  await expect(page.getByRole('link', { name: 'Bảng tin cộng đồng' })).toBeVisible();
+  await communityMenu.focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('link', { name: 'Bảng tin cộng đồng' })).toBeHidden();
+});
+
+test('mobile navigation groups expand by tap', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Mở menu' }).click();
+  await page.getByRole('button', { name: 'Khám phá' }).click();
+  await expect(page.locator('#nav-discover')).toBeVisible();
+  await expect(page.locator('#nav-discover').getByRole('link', { name: 'Điểm đến', exact: true })).toBeVisible();
+});
