@@ -1,5 +1,5 @@
 export function getDatabasePoolOptions(env = process.env) {
-  const connectionString = env.DATABASE_URL?.trim();
+  const connectionString = (env.DATABASE_URL || env.SUPABASE_URL)?.trim();
   if (!connectionString) {
     throw new Error('DATABASE_URL is required.');
   }

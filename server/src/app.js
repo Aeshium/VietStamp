@@ -6,11 +6,12 @@ import pgSessionFactory from 'connect-pg-simple';
 import bcrypt from 'bcrypt';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { eq, and, ilike, or, inArray, ne } from 'drizzle-orm';
+import { eq, and, ilike, or, inArray, ne, isNull } from 'drizzle-orm';
 import { db, pool } from './db/index.js';
 import * as schema from './db/schema/index.js';
 import { getSessionStoreConfig } from './auth/session-store-config.js';
 import { getSessionCookieOptions, getSessionSecret, isDeploymentEnvironment, isTrustedRequestOrigin } from './auth/request-security.js';
+import { createAuthToken, sendAuthEmail } from './auth/email-service.js';
 import { editorialStories, hiddenPlaces } from '../../shared/editorial-content.js';
 import communityRouter from './community/router.js';
 
@@ -18,7 +19,7 @@ const app = express();
 const PgSession = pgSessionFactory(session);
 
 const sessionSecret = getSessionSecret();
-if (!process.env.DATABASE_URL || !sessionSecret || sessionSecret.length < 32) {
+if (!(process.env.DATABASE_URL || process.env.SUPABASE_URL) || !sessionSecret || sessionSecret.length < 32) {
   throw new Error('DATABASE_URL and a SESSION_SECRET of at least 32 characters are required.');
 }
 
@@ -49,6 +50,13 @@ const requireAuth = (req, res, next) => {
   next();
 };
 
+const requireAdmin = async (req, res, next) => {
+  if (!req.session.userId) return res.status(401).json({ message: 'Yêu cầu đăng nhập.' });
+  const [user] = await db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, req.session.userId));
+  if (!user || user.role !== 'admin') return res.status(403).json({ message: 'Chỉ quản trị viên mới có quyền truy cập.' });
+  next();
+};
+
 const safeUser = (user) => user ? {
   id: user.id,
   username: user.username,
@@ -56,6 +64,8 @@ const safeUser = (user) => user ? {
   displayName: user.displayName,
   avatar: user.avatar,
   role: user.role,
+  emailVerified: user.emailVerified,
+  emailVerifiedAt: user.emailVerifiedAt,
   createdAt: user.createdAt,
 } : null;
 
@@ -124,6 +134,107 @@ app.get('/api/auth/me', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.post('/api/auth/verify-email/request', requireAuth, authLimit, async (req, res, next) => {
+  try {
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.id, req.session.userId));
+    if (!user) return res.status(404).json({ message: 'Không tìm thấy tài khoản.' });
+    if (user.emailVerified) return res.json({ message: 'Email đã được xác minh.' });
+    await db.delete(schema.authTokens).where(and(eq(schema.authTokens.userId, user.id), eq(schema.authTokens.purpose, 'email_verification')));
+    const { token, tokenHash } = createAuthToken();
+    await db.insert(schema.authTokens).values({
+      userId: user.id,
+      purpose: 'email_verification',
+      tokenHash,
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    });
+    const link = `${process.env.APP_URL || 'http://localhost:5173'}/verify-email?token=${encodeURIComponent(token)}`;
+    await sendAuthEmail({
+      to: user.email,
+      subject: 'Xác minh email VietStamp',
+      text: `Mở liên kết sau để xác minh email: ${link}`,
+      html: `<p>Mở liên kết sau để xác minh email VietStamp:</p><p><a href="${link}">${link}</a></p>`,
+    });
+    res.json({ message: 'Đã tạo yêu cầu xác minh email.', verificationSent: true });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/auth/verify-email/confirm', async (req, res, next) => {
+  try {
+    const data = z.object({ token: z.string().min(32).max(128) }).parse(req.body);
+    const crypto = await import('node:crypto');
+    const hash = crypto.createHash('sha256').update(data.token).digest('hex');
+    const [tokenRow] = await db.select().from(schema.authTokens).where(and(
+      eq(schema.authTokens.tokenHash, hash),
+      eq(schema.authTokens.purpose, 'email_verification'),
+      isNull(schema.authTokens.usedAt),
+    ));
+    if (!tokenRow || tokenRow.expiresAt <= new Date()) return res.status(400).json({ message: 'Liên kết xác minh không hợp lệ hoặc đã hết hạn.' });
+    await db.update(schema.authTokens).set({ usedAt: new Date() }).where(eq(schema.authTokens.id, tokenRow.id));
+    const [user] = await db.update(schema.users).set({ emailVerified: true, emailVerifiedAt: new Date(), updatedAt: new Date() }).where(eq(schema.users.id, tokenRow.userId)).returning();
+    res.json({ message: 'Email đã được xác minh.', user: safeUser(user) });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/auth/password/forgot', authLimit, async (req, res, next) => {
+  try {
+    const data = z.object({ email: z.string().trim().email().max(255) }).parse(req.body);
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.email, data.email.toLowerCase()));
+    if (user) {
+      await db.delete(schema.authTokens).where(and(eq(schema.authTokens.userId, user.id), eq(schema.authTokens.purpose, 'password_reset')));
+      const { token, tokenHash } = createAuthToken();
+      await db.insert(schema.authTokens).values({
+        userId: user.id,
+        purpose: 'password_reset',
+        tokenHash,
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      });
+      const link = `${process.env.APP_URL || 'http://localhost:5173'}/reset-password?token=${encodeURIComponent(token)}`;
+      await sendAuthEmail({
+        to: user.email,
+        subject: 'Đặt lại mật khẩu VietStamp',
+        text: `Mở liên kết sau để đặt lại mật khẩu: ${link}`,
+        html: `<p>Mở liên kết sau để đặt lại mật khẩu VietStamp:</p><p><a href="${link}">${link}</a></p>`,
+      });
+    }
+    res.json({ message: 'Nếu email tồn tại trong hệ thống, liên kết đặt lại mật khẩu đã được tạo.' });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/auth/password/reset', authLimit, async (req, res, next) => {
+  try {
+    const data = z.object({ token: z.string().min(32).max(128), password: z.string().min(8).max(72), confirmPassword: z.string() })
+      .refine((value) => value.password === value.confirmPassword, { message: 'Xác nhận mật khẩu không khớp.' })
+      .parse(req.body);
+    const crypto = await import('node:crypto');
+    const hash = crypto.createHash('sha256').update(data.token).digest('hex');
+    const [tokenRow] = await db.select().from(schema.authTokens).where(and(
+      eq(schema.authTokens.tokenHash, hash),
+      eq(schema.authTokens.purpose, 'password_reset'),
+      isNull(schema.authTokens.usedAt),
+    ));
+    if (!tokenRow || tokenRow.expiresAt <= new Date()) return res.status(400).json({ message: 'Liên kết đặt lại không hợp lệ hoặc đã hết hạn.' });
+    await db.transaction(async (tx) => {
+      await tx.update(schema.authTokens).set({ usedAt: new Date() }).where(eq(schema.authTokens.id, tokenRow.id));
+      await tx.update(schema.users).set({ passwordHash: await bcrypt.hash(data.password, 12), updatedAt: new Date() }).where(eq(schema.users.id, tokenRow.userId));
+    });
+    res.json({ message: 'Mật khẩu đã được đặt lại.' });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/users/me/password', requireAuth, async (req, res, next) => {
+  try {
+    const data = z.object({
+      currentPassword: z.string().min(1),
+      password: z.string().min(8).max(72),
+      confirmPassword: z.string(),
+    }).refine((value) => value.password === value.confirmPassword, { message: 'Xác nhận mật khẩu không khớp.' }).parse(req.body);
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.id, req.session.userId));
+    if (!user || !(await bcrypt.compare(data.currentPassword, user.passwordHash))) return res.status(401).json({ message: 'Mật khẩu hiện tại không đúng.' });
+    await db.update(schema.users).set({ passwordHash: await bcrypt.hash(data.password, 12), updatedAt: new Date() }).where(eq(schema.users.id, user.id));
+    res.json({ message: 'Mật khẩu đã được cập nhật.' });
+  } catch (error) { next(error); }
+});
+
 app.get('/api/moods', async (_req, res, next) => {
   try { res.json({ moods: await db.select().from(schema.moods).orderBy(schema.moods.id) }); } catch (e) { next(e); }
 });
@@ -149,13 +260,85 @@ app.get('/api/hidden-vietnam', (_req, res) => {
   res.json({ places: hiddenPlaces });
 });
 
+app.get('/api/admin/destinations', requireAdmin, async (req, res, next) => {
+  try {
+    const destinations = await db.select().from(schema.destinations).orderBy(schema.destinations.updatedAt);
+    res.json({ destinations });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/destinations/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const data = z.object({
+      name: z.string().trim().min(1).max(100).optional(),
+      province: z.string().trim().min(1).max(100).optional(),
+      shortDescription: z.string().trim().max(1000).optional(),
+      description: z.string().trim().max(5000).optional(),
+      coverImage: z.union([z.string().url().max(1000), z.literal('')]).optional(),
+      bestTime: z.string().max(100).optional(),
+      budget: z.string().max(30).optional(),
+      duration: z.string().max(50).optional(),
+      highlights: z.any().optional(),
+      latitude: z.string().max(30).optional(),
+      longitude: z.string().max(30).optional(),
+      transportation: z.any().optional(),
+      status: z.enum(['draft', 'pending', 'published', 'archived']).optional(),
+      reviewStatus: z.enum(['draft', 'pending', 'approved', 'rejected']).optional(),
+      sourceNotes: z.string().max(5000).optional(),
+    }).parse(req.body);
+    const values = {
+      ...data,
+      shortDescription: data.shortDescription,
+      updatedAt: new Date(),
+      ...(req.body.reviewStatus === 'approved' ? { reviewedBy: req.session.userId, reviewedAt: new Date() } : {}),
+    };
+    const [destination] = await db.update(schema.destinations).set(values).where(eq(schema.destinations.id, id)).returning();
+    if (!destination) return res.status(404).json({ message: 'Không tìm thấy điểm đến.' });
+    res.json({ destination });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/quizzes', requireAdmin, async (req, res, next) => {
+  try {
+    const quizzes = await db.select().from(schema.quizzes).orderBy(schema.quizzes.id);
+    res.json({ quizzes });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/quizzes/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const data = z.object({
+      title: z.string().trim().max(150).optional(),
+      description: z.string().max(5000).optional(),
+      passingScore: z.number().int().min(1).max(100).optional(),
+      status: z.enum(['draft', 'pending', 'published', 'archived']).optional(),
+      reviewStatus: z.enum(['draft', 'pending', 'approved', 'rejected']).optional(),
+      sourceNotes: z.string().max(5000).optional(),
+    }).parse(req.body);
+    const values = {
+      ...data,
+      updatedAt: new Date(),
+      ...(req.body.reviewStatus === 'approved' ? { reviewedBy: req.session.userId, reviewedAt: new Date() } : {}),
+    };
+    const [quiz] = await db.update(schema.quizzes).set(values).where(eq(schema.quizzes.id, id)).returning();
+    if (!quiz) return res.status(404).json({ message: 'Không tìm thấy quiz.' });
+    res.json({ quiz });
+  } catch (error) { next(error); }
+});
+
 app.get('/api/destinations', async (req, res, next) => {
   try {
     const search = String(req.query.search || '').trim();
     const budget = String(req.query.budget || '').trim();
-    const conditions = [];
+    const province = String(req.query.province || '').trim();
+    const duration = String(req.query.duration || '').trim();
+    const conditions = [and(eq(schema.destinations.status, 'published'), eq(schema.destinations.reviewStatus, 'approved'))];
     if (search) conditions.push(or(ilike(schema.destinations.name, `%${search}%`), ilike(schema.destinations.province, `%${search}%`)));
     if (budget) conditions.push(eq(schema.destinations.budget, budget));
+    if (province) conditions.push(eq(schema.destinations.province, province));
+    if (duration) conditions.push(eq(schema.destinations.duration, duration));
     let query = db.select().from(schema.destinations);
     if (conditions.length) query = query.where(and(...conditions));
     const destinations = await query.orderBy(schema.destinations.id);
@@ -171,7 +354,11 @@ app.get('/api/destinations', async (req, res, next) => {
 
 app.get('/api/destinations/:slug', async (req, res, next) => {
   try {
-    const [destination] = await db.select().from(schema.destinations).where(eq(schema.destinations.slug, req.params.slug));
+    const [destination] = await db.select().from(schema.destinations).where(and(
+      eq(schema.destinations.slug, req.params.slug),
+      eq(schema.destinations.status, 'published'),
+      eq(schema.destinations.reviewStatus, 'approved'),
+    ));
     if (!destination) return res.status(404).json({ message: 'Không tìm thấy điểm đến.' });
     res.json({ destination });
   } catch (e) { next(e); }
@@ -179,9 +366,17 @@ app.get('/api/destinations/:slug', async (req, res, next) => {
 
 app.get('/api/destinations/:slug/quiz', async (req, res, next) => {
   try {
-    const [destination] = await db.select().from(schema.destinations).where(eq(schema.destinations.slug, req.params.slug));
+    const [destination] = await db.select().from(schema.destinations).where(and(
+      eq(schema.destinations.slug, req.params.slug),
+      eq(schema.destinations.status, 'published'),
+      eq(schema.destinations.reviewStatus, 'approved'),
+    ));
     if (!destination) return res.status(404).json({ message: 'Không tìm thấy điểm đến.' });
-    const [quiz] = await db.select().from(schema.quizzes).where(eq(schema.quizzes.destinationId, destination.id));
+    const [quiz] = await db.select().from(schema.quizzes).where(and(
+      eq(schema.quizzes.destinationId, destination.id),
+      eq(schema.quizzes.status, 'published'),
+      eq(schema.quizzes.reviewStatus, 'approved'),
+    ));
     if (!quiz) return res.status(404).json({ message: 'Chưa có quiz.' });
     const questions = await db.select().from(schema.quizQuestions).where(eq(schema.quizQuestions.quizId, quiz.id)).orderBy(schema.quizQuestions.orderIndex);
     const questionIds = questions.map((q) => q.id);
@@ -309,6 +504,59 @@ app.put('/api/users/me/profile', requireAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+app.get('/api/users/me/sessions', requireAuth, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT sid, sess FROM session WHERE (sess->>'userId')::integer = $1 ORDER BY expire DESC`,
+      [req.session.userId],
+    );
+    const sessions = rows.map((row) => {
+      const sess = typeof row.sess === 'string' ? JSON.parse(row.sess) : row.sess;
+      return {
+        id: row.sid,
+        isCurrent: row.sid === req.sessionID,
+        createdAt: sess?.cookie?.expires ? null : null,
+        expiresAt: sess?.cookie?.expires || null,
+      };
+    });
+    res.json({ sessions });
+  } catch (e) { next(e); }
+});
+
+app.delete('/api/users/me/sessions/:sid', requireAuth, async (req, res, next) => {
+  try {
+    await pool.query(
+      `DELETE FROM session WHERE sid = $1 AND (sess->>'userId')::integer = $2`,
+      [req.params.sid, req.session.userId],
+    );
+    if (req.params.sid === req.sessionID) return req.session.destroy((error) => error ? next(error) : res.status(204).end());
+    res.status(204).end();
+  } catch (e) { next(e); }
+});
+
+app.delete('/api/users/me/sessions', requireAuth, async (req, res, next) => {
+  try {
+    await pool.query(
+      `DELETE FROM session WHERE (sess->>'userId')::integer = $1`,
+      [req.session.userId],
+    );
+    req.session.destroy((error) => error ? next(error) : res.status(204).end());
+  } catch (e) { next(e); }
+});
+
+app.delete('/api/users/me/account', requireAuth, async (req, res, next) => {
+  try {
+    const data = z.object({ password: z.string().min(1) }).parse(req.body);
+    const [user] = await db.select().from(schema.users).where(eq(schema.users.id, req.session.userId));
+    if (!user || !(await bcrypt.compare(data.password, user.passwordHash))) {
+      return res.status(401).json({ message: 'Mật khẩu không đúng.' });
+    }
+    await pool.query(`DELETE FROM session WHERE (sess->>'userId')::integer = $1`, [req.session.userId]);
+    await db.delete(schema.users).where(eq(schema.users.id, req.session.userId));
+    req.session.destroy((error) => error ? next(error) : res.status(204).end());
+  } catch (e) { next(e); }
+});
+
 app.get('/api/users/me/favorites', requireAuth, async (req, res, next) => {
   try {
     const favorites = await db.select({ destinationId: schema.favorites.destinationId }).from(schema.favorites).where(eq(schema.favorites.userId, req.session.userId));
@@ -331,7 +579,8 @@ app.get('/api/users/me/itineraries', requireAuth, async (req, res, next) => {
 app.post('/api/users/me/itineraries', requireAuth, async (req, res, next) => {
   try {
     const data = z.object({ destinationId: z.number().int().positive(), title: z.string().trim().min(1).max(150), days: z.number().int().min(1).max(30), style: z.string().max(50).optional(), schedule: z.any() }).parse(req.body);
-    const [row] = await db.insert(schema.itineraries).values({ ...data, userId: req.session.userId }).returning();
+    const { token: shareToken } = createAuthToken();
+    const [row] = await db.insert(schema.itineraries).values({ ...data, shareToken, userId: req.session.userId }).returning();
     res.status(201).json({ itinerary: row });
   } catch (e) { next(e); }
 });
@@ -351,6 +600,40 @@ app.delete('/api/users/me/itineraries/:id', requireAuth, async (req, res, next) 
     const [row] = await db.delete(schema.itineraries).where(and(eq(schema.itineraries.id, Number(req.params.id)), eq(schema.itineraries.userId, req.session.userId))).returning({ id: schema.itineraries.id });
     if (!row) return res.status(404).json({ message: 'Không tìm thấy hành trình.' });
     res.status(204).end();
+  } catch (e) { next(e); }
+});
+
+app.post('/api/users/me/itineraries/:id/share', requireAuth, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await db.select().from(schema.itineraries).where(and(
+      eq(schema.itineraries.id, id),
+      eq(schema.itineraries.userId, req.session.userId),
+    ));
+    if (!existing) return res.status(404).json({ message: 'Không tìm thấy hành trình.' });
+    const shareToken = existing.shareToken || createAuthToken().token;
+    const [row] = await db.update(schema.itineraries).set({ shareToken, updatedAt: new Date() }).where(eq(schema.itineraries.id, id)).returning();
+    res.json({ shareToken: row.shareToken, url: `/shared/itinerary/${row.shareToken}` });
+  } catch (e) { next(e); }
+});
+
+app.delete('/api/users/me/itineraries/:id/share', requireAuth, async (req, res, next) => {
+  try {
+    const [row] = await db.update(schema.itineraries).set({ shareToken: null, updatedAt: new Date() }).where(and(
+      eq(schema.itineraries.id, Number(req.params.id)),
+      eq(schema.itineraries.userId, req.session.userId),
+    )).returning({ id: schema.itineraries.id });
+    if (!row) return res.status(404).json({ message: 'Không tìm thấy hành trình.' });
+    res.status(204).end();
+  } catch (e) { next(e); }
+});
+
+app.get('/api/shared/itineraries/:token', async (req, res, next) => {
+  try {
+    const [itinerary] = await db.select().from(schema.itineraries).where(eq(schema.itineraries.shareToken, req.params.token));
+    if (!itinerary) return res.status(404).json({ message: 'Liên kết hành trình không hợp lệ hoặc đã bị thu hồi.' });
+    const [destination] = await db.select().from(schema.destinations).where(eq(schema.destinations.id, itinerary.destinationId));
+    res.json({ itinerary, destination: destination || null });
   } catch (e) { next(e); }
 });
 

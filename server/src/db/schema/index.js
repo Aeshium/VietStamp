@@ -9,6 +9,8 @@ export const users = pgTable('users', {
   displayName: varchar('display_name', { length: 100 }).notNull(),
   avatar: text('avatar'),
   role: varchar('role', { length: 20 }).default('member').notNull(),
+  emailVerified: boolean('email_verified').default(false).notNull(),
+  emailVerifiedAt: timestamp('email_verified_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({
@@ -29,11 +31,36 @@ export const destinations = pgTable('destinations', {
   budget: varchar('budget', { length: 30 }),
   duration: varchar('duration', { length: 50 }),
   highlights: jsonb('highlights'),
+  latitude: text('latitude'),
+  longitude: text('longitude'),
+  transportation: jsonb('transportation'),
+  status: varchar('status', { length: 20 }).default('published').notNull(),
+  reviewStatus: varchar('review_status', { length: 20 }).default('approved').notNull(),
+  sourceNotes: text('source_notes'),
+  reviewedBy: integer('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => ({
   slugUnique: uniqueIndex('destinations_slug_unique').on(table.slug),
   provinceIndex: index('destinations_province_index').on(table.province),
+  statusIndex: index('destinations_status_index').on(table.status, table.reviewStatus),
+  destinationStatusCheck: check('destinations_status_check', sql`${table.status} in ('draft', 'pending', 'published', 'archived')`),
+  destinationReviewCheck: check('destinations_review_status_check', sql`${table.reviewStatus} in ('draft', 'pending', 'approved', 'rejected')`),
+}));
+
+export const authTokens = pgTable('auth_tokens', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  purpose: varchar('purpose', { length: 30 }).notNull(),
+  tokenHash: varchar('token_hash', { length: 64 }).notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  usedAt: timestamp('used_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => ({
+  tokenHashUnique: uniqueIndex('auth_tokens_hash_unique').on(table.tokenHash),
+  purposeIndex: index('auth_tokens_purpose_index').on(table.userId, table.purpose, table.usedAt),
+  purposeCheck: check('auth_tokens_purpose_check', sql`${table.purpose} in ('email_verification', 'password_reset')`),
 }));
 
 export const moods = pgTable('moods', {
@@ -71,9 +98,16 @@ export const quizzes = pgTable('quizzes', {
   title: varchar('title', { length: 150 }).notNull(),
   description: text('description'),
   passingScore: integer('passing_score').default(70).notNull(),
+  status: varchar('status', { length: 20 }).default('published').notNull(),
+  reviewStatus: varchar('review_status', { length: 20 }).default('approved').notNull(),
+  sourceNotes: text('source_notes'),
+  reviewedBy: integer('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => ({
   uniqueDestinationQuiz: uniqueIndex('quizzes_destination_unique').on(table.destinationId),
+  quizStatusCheck: check('quizzes_status_check', sql`${table.status} in ('draft', 'pending', 'published', 'archived')`),
+  quizReviewCheck: check('quizzes_review_status_check', sql`${table.reviewStatus} in ('draft', 'pending', 'approved', 'rejected')`),
 }));
 
 export const quizQuestions = pgTable('quiz_questions', {
@@ -130,9 +164,12 @@ export const itineraries = pgTable('itineraries', {
   days: integer('days').notNull(),
   style: varchar('style', { length: 50 }),
   schedule: jsonb('schedule').notNull(),
+  shareToken: varchar('share_token', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (table) => ({
+  shareTokenUnique: uniqueIndex('itineraries_share_token_unique').on(table.shareToken),
+}));
 
 export const posts = pgTable('posts', {
   id: serial('id').primaryKey(),

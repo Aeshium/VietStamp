@@ -47,7 +47,7 @@ function Header() {
     <Link className="brand" to="/" aria-label="VietStamp trang chủ"><span className="brand-mark">V</span><span>vietstamp<small>VIỆT NAM, THE WAY YOU FEEL</small></span></Link>
     <button className="menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
     <nav className={menuOpen ? 'nav open' : 'nav'}>
-      <Link to="/destinations">Điểm đến</Link><Link to="/stories">Chuyện & văn hóa</Link><Link to="/hidden-vietnam">Góc ít người biết</Link><Link to="/community">Cộng đồng</Link>{!STATIC_DEMO && <><Link to="/library">Thư viện</Link><Link to="/journal">Nhật ký</Link><Link to="/itinerary">Lên hành trình</Link><Link to="/passport">Hộ chiếu của tôi</Link>{user && ['moderator', 'admin'].includes(user.role) && <Link to="/moderation">Duyệt bài</Link>}</>}
+      <Link to="/destinations">Điểm đến</Link><Link to="/stories">Chuyện & văn hóa</Link><Link to="/hidden-vietnam">Góc ít người biết</Link><Link to="/community">Cộng đồng</Link>{!STATIC_DEMO && <><Link to="/library">Thư viện</Link><Link to="/journal">Nhật ký</Link><Link to="/itinerary">Lên hành trình</Link><Link to="/passport">Hộ chiếu của tôi</Link>{user && ['moderator', 'admin'].includes(user.role) && <Link to="/moderation">Duyệt bài</Link>}{user?.role === 'admin' && <Link to="/admin/content">Quản trị nội dung</Link>}</>}
       {STATIC_DEMO ? <span className="demo-badge">BẢN XEM TRƯỚC</span> : user ? <div className="nav-user"><Link to="/profile" className="avatar">{user.displayName?.[0] || 'V'}</Link><button className="text-button" onClick={onLogout} disabled={busy}><LogOut size={15} /> Thoát</button></div>
         : <Link className="button button-small" to="/login">Đăng nhập <ArrowUpRight size={15} /></Link>}
     </nav>
@@ -144,6 +144,8 @@ function DestinationsPage() {
   const search = searchParams.get('search') || '';
   const mood = searchParams.get('mood') || '';
   const budget = searchParams.get('budget') || '';
+  const province = searchParams.get('province') || '';
+  const duration = searchParams.get('duration') || '';
   const [searchText, setSearchText] = useState(search);
   useEffect(() => {
     if (STATIC_DEMO) {
@@ -155,7 +157,8 @@ function DestinationsPage() {
   useEffect(() => { if (!STATIC_DEMO && user) api('/users/me/favorites').then(({ favorites }) => setFavoriteIds(favorites.map((f) => f.destinationId))).catch((e) => setError(e.message)); }, [user]);
   const filtered = useMemo(() => destinations.filter((d) =>
     (!search || `${d.name} ${d.province}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))) &&
-    (!mood || d.moods?.some((m) => m.slug === mood)) && (!budget || d.budget === budget)), [destinations, search, mood, budget]);
+    (!mood || d.moods?.some((m) => m.slug === mood)) && (!budget || d.budget === budget) &&
+    (!province || d.province === province) && (!duration || d.duration === duration)), [destinations, search, mood, budget, province, duration]);
   function updateFilter(key, value) { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }
   async function toggleFavorite(destination) {
     if (!user) return window.location.assign('/login');
@@ -168,7 +171,7 @@ function DestinationsPage() {
     } catch (error) { window.alert(error.message); }
   }
   return <Layout><section className="collection-hero wrap"><p className="eyebrow">SỔ TAY KHÁM PHÁ / 01</p><h1>Những nơi chốn<br /><em>đang gọi tên bạn.</em></h1><p>Mỗi vùng đất là một câu chuyện. Chọn nơi chốn hợp với cảm xúc của bạn hôm nay.</p></section>
-    <section className="collection wrap"><div className="filters"><label className="search-box"><Search size={17} /><input value={searchText} placeholder="Tìm điểm đến..." onChange={(e) => { setSearchText(e.target.value); updateFilter('search', e.target.value); }} /></label><label className="select-box"><Compass size={16} /><select value={mood} onChange={(e) => updateFilter('mood', e.target.value)}><option value="">Mọi tâm trạng</option>{moods.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select><ChevronDown size={15} /></label><label className="select-box"><select value={budget} onChange={(e) => updateFilter('budget', e.target.value)}><option value="">Mọi ngân sách</option><option>Tiết kiệm</option><option>Trung bình</option><option>Cao cấp</option></select><ChevronDown size={15} /></label><span className="results-count">{filtered.length} điểm đến</span>{(search || mood || budget) && <button className="reset-link" onClick={() => { setSearchText(''); setSearchParams({}); }}>Xóa bộ lọc <X size={14} /></button>}</div>
+    <section className="collection wrap"><div className="filters"><label className="search-box"><Search size={17} /><input value={searchText} placeholder="Tìm điểm đến..." onChange={(e) => { setSearchText(e.target.value); updateFilter('search', e.target.value); }} /></label><label className="select-box"><Compass size={16} /><select value={mood} onChange={(e) => updateFilter('mood', e.target.value)}><option value="">Mọi tâm trạng</option>{moods.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select><ChevronDown size={15} /></label>    <label className="select-box"><select value={budget} onChange={(e) => updateFilter('budget', e.target.value)}><option value="">Mọi ngân sách</option><option>Tiết kiệm</option><option>Trung bình</option><option>Cao cấp</option></select><ChevronDown size={15} /></label><label className="select-box"><select value={province} onChange={(e) => updateFilter('province', e.target.value)}><option value="">Mọi tỉnh/thành</option>{Array.from(new Set(destinations.map((d) => d.province).filter(Boolean))).sort().map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={15} /></label><label className="select-box"><select value={duration} onChange={(e) => updateFilter('duration', e.target.value)}><option value="">Mọi thời lượng</option>{Array.from(new Set(destinations.map((d) => d.duration).filter(Boolean))).sort().map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={15} /></label><span className="results-count">{filtered.length} điểm đến</span>{(search || mood || budget || province || duration) && <button className="reset-link" onClick={() => { setSearchText(''); setSearchParams({}); }}>Xóa bộ lọc <X size={14} /></button>}</div>
       {error && <p className="form-error" role="alert">{error}</p>}{filtered.length ? <div className="destination-grid collection-grid">{filtered.map((destination, i) => <DestinationCard key={destination.id} destination={destination} index={i} favoriteIds={favoriteIds} onFavorite={toggleFavorite} />)}</div> : !error && <div className="empty-state"><Compass size={30} /><h3>Chưa tìm thấy nơi phù hợp</h3><p>Thử thay đổi từ khoá hoặc bộ lọc nhé.</p><button className="text-link" onClick={() => { setSearchText(''); setSearchParams({}); }}>Xóa bộ lọc</button></div>}
     </section>
   </Layout>;
@@ -215,6 +218,28 @@ function StoryDetailPage() {
     }
     api(`/stories/${encodeURIComponent(slug)}`).then(({ story: item }) => setStory(item)).catch((e) => { setStory(null); setError(e.message); }).finally(() => setLoading(false));
   }, [slug]);
+  function calculateDistance() {
+    if (!destination?.latitude || !destination?.longitude) {
+      setDistanceInfo('Tọa độ điểm đến đang được cập nhật.');
+      return;
+    }
+    if (!navigator.geolocation) {
+      setDistanceInfo('Trình duyệt không hỗ trợ vị trí.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition((position) => {
+      const toRadians = (value) => value * Math.PI / 180;
+      const lat1 = position.coords.latitude;
+      const lon1 = position.coords.longitude;
+      const lat2 = Number(destination.latitude);
+      const lon2 = Number(destination.longitude);
+      const dLat = toRadians(lat2 - lat1);
+      const dLon = toRadians(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) * Math.sin(dLon / 2) ** 2;
+      const km = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      setDistanceInfo(`Khoảng cách đường chim bay: khoảng ${Math.round(km).toLocaleString('vi-VN')} km.`);
+    }, () => setDistanceInfo('Không thể truy cập vị trí hiện tại.'));
+  }
   if (loading) return <Layout><div className="loading">Đang mở câu chuyện...</div></Layout>;
   if (!story) return <Layout><div className="empty-state"><p className="eyebrow">SỔ TAY KHÁM PHÁ</p><h2>{error || 'Không tìm thấy câu chuyện.'}</h2><Link className="button" to="/stories">Quay lại câu chuyện <ArrowRight size={16} /></Link></div></Layout>;
   const destination = demoDestinations.find((item) => item.slug === story.destinationSlug);
@@ -495,6 +520,7 @@ function DetailPage() {
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
   const [quizLoading, setQuizLoading] = useState(false);
+  const [distanceInfo, setDistanceInfo] = useState('');
   const { user } = useAuth();
   useEffect(() => {
     setLoading(true);
@@ -533,12 +559,51 @@ function DetailPage() {
   if (loading) return <Layout><div className="loading">Đang mở trang nhật ký...</div></Layout>;
   if (!destination) return <Layout><div className="empty-state"><h2>{loadError || 'Không tìm thấy điểm đến'}</h2><Link className="button" to="/destinations">Quay lại danh sách</Link></div></Layout>;
   return <Layout><div className="detail-page wrap"><div className="breadcrumbs"><Link to="/">Trang chủ</Link><span>/</span><Link to="/destinations">Điểm đến</Link><span>/</span><span>{destination.name}</span></div>
-    <section className="detail-hero"><div><div className="detail-image"><Image src={destination.coverImage} alt={`${destination.name} — ${imageAttributions[destination.slug]?.place || destination.province}`} /><span className="image-label">VIỆT NAM · {destination.province}</span></div>{imageAttributions[destination.slug] && <p className="photo-credit">Ảnh: <a href={imageAttributions[destination.slug].source} target="_blank" rel="noreferrer">{imageAttributions[destination.slug].creator} · {imageAttributions[destination.slug].license}</a></p>}</div><div className="detail-intro"><p className="eyebrow">{destination.province} / {destination.moods?.[0]?.name || 'KHÁM PHÁ'}</p><h1>{destination.name}<br /><em>đang chờ bạn.</em></h1><p>{destination.description}</p><div className="fact-row"><div><span>THỜI ĐIỂM ĐẸP</span><b>{destination.bestTime || 'Quanh năm'}</b></div><div><span>THỜI GIAN GỢI Ý</span><b>{destination.duration || '2–3 ngày'}</b></div><div><span>NGÂN SÁCH</span><b>{destination.budget || 'Trung bình'}</b></div></div><button className="button" onClick={startQuiz}><Stamp size={17} /> Thử thách nhận dấu mộc</button></div></section>
+    <section className="detail-hero"><div><div className="detail-image"><Image src={destination.coverImage} alt={`${destination.name} — ${imageAttributions[destination.slug]?.place || destination.province}`} /><span className="image-label">VIỆT NAM · {destination.province}</span></div>{imageAttributions[destination.slug] && <p className="photo-credit">Ảnh: <a href={imageAttributions[destination.slug].source} target="_blank" rel="noreferrer">{imageAttributions[destination.slug].creator} · {imageAttributions[destination.slug].license}</a></p>}</div><div className="detail-intro"><p className="eyebrow">{destination.province} / {destination.moods?.[0]?.name || 'KHÁM PHÁ'}</p><h1>{destination.name}<br /><em>đang chờ bạn.</em></h1><p>{destination.description}</p><div className="fact-row"><div><span>THỜI ĐIỂM ĐẸP</span><b>{destination.bestTime || 'Quanh năm'}</b></div><div><span>THỜI GIAN GỢI Ý</span><b>{destination.duration || '2–3 ngày'}</b></div><div><span>NGÂN SÁCH</span><b>{destination.budget || 'Trung bình'}</b></div>        </div>{(destination.latitude && destination.longitude) || destination.transportation ? <div className="destination-travel-info">{destination.latitude && destination.longitude && <><a className="text-link" href={`https://www.openstreetmap.org/?mlat=${destination.latitude}&mlon=${destination.longitude}#map=10/${destination.latitude}/${destination.longitude}`} target="_blank" rel="noreferrer">Mở bản đồ <ArrowUpRight size={15} /></a><button type="button" className="text-link" onClick={calculateDistance}>Tính khoảng cách từ vị trí tôi</button>{distanceInfo && <p>{distanceInfo}</p>}</>}<p>{destination.transportation?.recommendation || 'Nội dung phương tiện di chuyển đang được biên tập.'}</p>{destination.transportation?.options && <ul>{destination.transportation.options.map((option) => <li key={option}>{option}</li>)}</ul>}</div> : null}<button className="button" onClick={startQuiz}><Stamp size={17} /> Thử thách nhận dấu mộc</button></div></section>
     <section className="story-section"><div><p className="eyebrow">MỘT CHÚT VỀ NƠI NÀY</p><h2>Không chỉ là<br /><em>một điểm đến.</em></h2></div><p>{destination.description} {destination.shortDescription} Hãy dành thời gian đi chậm, trò chuyện với người địa phương và lưu lại những khoảnh khắc của riêng bạn.</p></section>
     {destination.highlights && <section className="destination-notes"><div className="destination-note-grid"><div><p className="eyebrow">ĐỪNG BỎ LỠ</p><h3>Những nơi <em>đáng ghé.</em></h3><ul>{destination.highlights.attractions?.map((place) => <li key={place}><MapPin size={14} /> {place}</li>)}</ul></div><div><p className="eyebrow">NẾM THỬ ĐỊA PHƯƠNG</p><h3>Một chút <em>hương vị.</em></h3><ul>{destination.highlights.cuisine?.map((food) => <li key={food}><Leaf size={14} /> {food}</li>)}</ul></div></div></section>}
     {storiesError && <p className="form-error" role="alert">{storiesError}</p>}{relatedStories.length > 0 && <section className="related-stories"><div className="section-heading"><div><p className="eyebrow">CÂU CHUYỆN VỀ NƠI NÀY</p><h2>Đọc thêm <em>một chút.</em></h2></div><Link className="text-link" to="/stories">Tất cả câu chuyện <ArrowUpRight size={15} /></Link></div><div className="editorial-grid">{relatedStories.map((story, i) => <EditorialCard key={story.slug} story={story} index={i} />)}</div></section>}
     <section className="detail-callout"><div><p className="eyebrow">MANG THEO MỘT KỶ NIỆM</p><h2>Bạn đã sẵn sàng<br /><em>nhận dấu mộc chưa?</em></h2><p>Trả lời 10 câu hỏi về nơi này. Đạt từ 70% để thêm dấu mộc vào hộ chiếu.</p></div><div className="quiz-card" id="quiz">{STATIC_DEMO ? <div className="quiz-start"><span className="quiz-seal"><Stamp /></span><p className="eyebrow">BẢN XEM TRƯỚC TĨNH</p><h3>Quiz và dấu mộc cần<br /><em>backend hoạt động.</em></h3><p>Bạn có thể xem giao diện, nhưng bản GitHub Pages không lưu tài khoản hoặc điểm quiz.</p></div> : result ? <div className="quiz-result"><span className="result-icon">{result.passed ? <Check /> : <Stamp />}</span><p className="eyebrow">{result.passed ? 'DẤU MỘC ĐÃ ĐƯỢC GHI NHẬN' : 'THỬ LẠI LẦN NỮA NHÉ'}</p><h3>{result.score}%</h3><p>{result.correct}/{result.totalQuestions} câu trả lời đúng. {result.passed ? 'Hãy mở hộ chiếu để xem bộ sưu tập.' : 'Bạn cần đạt ít nhất 70%.'}</p><button className="text-link" onClick={startQuiz}>Làm lại quiz <ArrowRight size={15} /></button></div> : quiz ? <form onSubmit={submitQuiz}><div className="quiz-card-top"><span>QUIZ / {quiz.questions.length} CÂU</span><button type="button" className="icon-button" onClick={() => setQuiz(null)} aria-label="Đóng quiz"><X size={17} /></button></div><h3>{quiz.title}</h3><div className="quiz-questions">{quiz.questions.map((q, i) => <fieldset key={q.id}><legend><span>{String(i+1).padStart(2,'0')}</span>{q.question}</legend>{q.options.map((option) => <label className="quiz-option" key={option.id}><input type="radio" name={`question-${q.id}`} checked={answers[q.id] === option.id} onChange={() => setAnswers((a) => ({ ...a, [q.id]: option.id }))} /><span>{option.optionText}</span></label>)}</fieldset>)}</div><button className="button" disabled={quizLoading || Object.keys(answers).length < quiz.questions.length}>{quizLoading ? 'Đang chấm...' : 'Nộp câu trả lời'} <ArrowRight size={16} /></button></form> : <div className="quiz-start"><span className="quiz-seal"><Stamp /></span><p className="eyebrow">THỬ THÁCH KHÁM PHÁ</p><h3>10 câu hỏi nhỏ,<br /><em>một dấu mộc của riêng bạn.</em></h3><p>Đạt 70% để lưu dấu mộc vào hộ chiếu số.</p><button className="button" onClick={startQuiz}>Bắt đầu quiz <ArrowRight size={16} /></button></div>}</div></section>
   </div></Layout>;
+}
+
+function VerifyEmailPage() {
+  const [searchParams] = useSearchParams();
+  const [message, setMessage] = useState('Đang xác minh email...');
+  useEffect(() => {
+    const token = searchParams.get('token');
+    if (!token) { setMessage('Liên kết xác minh không hợp lệ.'); return; }
+    api('/auth/verify-email/confirm', { method: 'POST', body: JSON.stringify({ token }) })
+      .then((data) => setMessage(data.message))
+      .catch((error) => setMessage(error.message));
+  }, [searchParams]);
+  return <Layout><section className="static-feature wrap"><p className="eyebrow">XÁC MINH EMAIL</p><h1><em>{message}</em></h1><Link className="button" to="/profile">Mở hồ sơ <ArrowRight size={16} /></Link></section></Layout>;
+}
+
+function ForgotPasswordPage() {
+  const [email, setEmail] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
+    e.preventDefault(); setBusy(true); setNotice('');
+    try { const data = await api('/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }) }); setNotice(data.message); }
+    catch (error) { setNotice(error.message); } finally { setBusy(false); }
+  }
+  return <Layout><section className="auth-page wrap"><div className="auth-form-wrap"><p className="eyebrow">KHÔI PHỤC TÀI KHOẢN</p><h1>Quên<br /><em>mật khẩu?</em></h1><form className="auth-form" onSubmit={submit}><label>Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>{notice && <p className={notice.includes('tồn tại') ? 'form-success' : 'form-error'}>{notice}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Đang xử lý...' : 'Gửi yêu cầu'} <ArrowRight size={16} /></button></form><Link className="text-link" to="/login">Quay lại đăng nhập</Link></div></section></Layout>;
+}
+
+function ResetPasswordPage() {
+  const [searchParams] = useSearchParams();
+  const [form, setForm] = useState({ password: '', confirmPassword: '' });
+  const [notice, setNotice] = useState('');
+  async function submit(e) {
+    e.preventDefault(); setNotice('');
+    try {
+      const data = await api('/auth/password/reset', { method: 'POST', body: JSON.stringify({ token: searchParams.get('token'), ...form }) });
+      setNotice(data.message);
+    } catch (error) { setNotice(error.message); }
+  }
+  return <Layout><section className="auth-page wrap"><div className="auth-form-wrap"><p className="eyebrow">ĐẶT LẠI MẬT KHẨU</p><h1>Tạo mật khẩu<br /><em>mới.</em></h1><form className="auth-form" onSubmit={submit}><label>Mật khẩu mới<input type="password" required minLength="8" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label><label>Xác nhận mật khẩu mới<input type="password" required value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} /></label>{notice && <p className={notice.includes('đã') ? 'form-success' : 'form-error'}>{notice}</p>}<button className="button auth-submit">Cập nhật mật khẩu <ArrowRight size={16} /></button></form></div></section></Layout>;
 }
 
 function AuthPage({ mode = 'login' }) {
@@ -558,7 +623,7 @@ function AuthPage({ mode = 'login' }) {
       navigate('/passport');
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
-  return <Layout><section className="auth-page wrap"><div className="auth-art"><Image src="https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=1000&q=80" alt="Cảnh đẹp Việt Nam" /><div className="auth-art-copy"><span>✳ VIETNAM, ONE MEMORY AT A TIME</span><h2>Đi để hiểu,<br /><em>hiểu để yêu.</em></h2></div></div><div className="auth-form-wrap"><p className="eyebrow">{isRegister ? 'BẮT ĐẦU HÀNH TRÌNH' : 'CHÀO MỪNG BẠN TRỞ LẠI'}</p><h1>{isRegister ? <>Tạo cuốn hộ chiếu<br /><em>của riêng bạn.</em></> : <>Tiếp tục câu chuyện<br /><em>của bạn.</em></>}</h1><form className="auth-form" onSubmit={submit}>{isRegister && <><label>Tên hiển thị<input required minLength="2" maxLength="100" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="Tên bạn muốn mọi người gọi" /></label><label>Tên đăng nhập<input required minLength="3" maxLength="50" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="vd: linh.nguyen" /></label><label>Email<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="ban@email.com" /></label></>}{!isRegister && <label>Email hoặc tên đăng nhập<input required value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} placeholder="Email hoặc username" /></label>}<label>Mật khẩu<input type="password" required minLength="8" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Ít nhất 8 ký tự" /></label>{isRegister && <label>Nhập lại mật khẩu<input type="password" required value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Nhập lại mật khẩu" /></label>}{error && <p className="form-error">{error}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Đang xử lý...' : isRegister ? 'Tạo tài khoản' : 'Đăng nhập'} <ArrowRight size={16} /></button></form><p className="auth-switch">{isRegister ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'} <Link to={isRegister ? '/login' : '/register'}>{isRegister ? 'Đăng nhập' : 'Tạo tài khoản'}</Link></p></div></section></Layout>;
+  return <Layout><section className="auth-page wrap"><div className="auth-art"><Image src="https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=1000&q=80" alt="Cảnh đẹp Việt Nam" /><div className="auth-art-copy"><span>✳ VIETNAM, ONE MEMORY AT A TIME</span><h2>Đi để hiểu,<br /><em>hiểu để yêu.</em></h2></div></div><div className="auth-form-wrap"><p className="eyebrow">{isRegister ? 'BẮT ĐẦU HÀNH TRÌNH' : 'CHÀO MỪNG BẠN TRỞ LẠI'}</p><h1>{isRegister ? <>Tạo cuốn hộ chiếu<br /><em>của riêng bạn.</em></> : <>Tiếp tục câu chuyện<br /><em>của bạn.</em></>}</h1><form className="auth-form" onSubmit={submit}>{isRegister && <><label>Tên hiển thị<input required minLength="2" maxLength="100" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} placeholder="Tên bạn muốn mọi người gọi" /></label><label>Tên đăng nhập<input required minLength="3" maxLength="50" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="vd: linh.nguyen" /></label><label>Email<input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="ban@email.com" /></label></>}{!isRegister && <label>Email hoặc tên đăng nhập<input required value={form.identifier} onChange={(e) => setForm({ ...form, identifier: e.target.value })} placeholder="Email hoặc username" /></label>}<label>Mật khẩu<input type="password" required minLength="8" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Ít nhất 8 ký tự" /></label>{isRegister && <label>Nhập lại mật khẩu<input type="password" required value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Nhập lại mật khẩu" /></label>}{error && <p className="form-error">{error}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Đang xử lý...' : isRegister ? 'Tạo tài khoản' : 'Đăng nhập'} <ArrowRight size={16} /></button></form>{!isRegister && <p className="auth-switch"><Link to="/forgot-password">Quên mật khẩu?</Link></p>}<p className="auth-switch">{isRegister ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'} <Link to={isRegister ? '/login' : '/register'}>{isRegister ? 'Đăng nhập' : 'Tạo tài khoản'}</Link></p></div></section></Layout>;
 }
 
 function Protected({ children }) {
@@ -586,19 +651,118 @@ function PassportPage() {
   </section></Layout>;
 }
 
+function AdminContentPage() {
+  const [destinations, setDestinations] = useState([]);
+  const [quizzes, setQuizzes] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [form, setForm] = useState({});
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    Promise.all([api('/admin/destinations'), api('/admin/quizzes')])
+      .then(([d, q]) => { setDestinations(d.destinations); setQuizzes(q.quizzes); })
+      .catch((error) => setNotice(error.message));
+  }, []);
+  function selectDestination(destination) {
+    setSelected({ type: 'destination', id: destination.id });
+    setForm({
+      name: destination.name || '',
+      province: destination.province || '',
+      shortDescription: destination.shortDescription || '',
+      description: destination.description || '',
+      bestTime: destination.bestTime || '',
+      budget: destination.budget || '',
+      duration: destination.duration || '',
+      latitude: destination.latitude || '',
+      longitude: destination.longitude || '',
+      transportation: typeof destination.transportation === 'object' ? JSON.stringify(destination.transportation, null, 2) : destination.transportation || '',
+      status: destination.status || 'draft',
+      reviewStatus: destination.reviewStatus || 'draft',
+      sourceNotes: destination.sourceNotes || '',
+    });
+  }
+  async function save(e) {
+    e.preventDefault();
+    if (!selected) return;
+    try {
+      let transportation = form.transportation;
+      if (typeof transportation === 'string' && transportation.trim()) {
+        try { transportation = JSON.parse(transportation); } catch { throw new Error('Dữ liệu phương tiện di chuyển phải là JSON hợp lệ.'); }
+      } else if (!transportation) {
+        transportation = null;
+      }
+      const endpoint = selected.type === 'destination'
+        ? `/admin/destinations/${selected.id}`
+        : `/admin/quizzes/${selected.id}`;
+      const data = await api(endpoint, { method: 'PUT', body: JSON.stringify({ ...form, transportation }) });
+      setNotice(data.destination ? 'Đã lưu điểm đến.' : 'Đã lưu quiz.');
+    } catch (error) { setNotice(error.message); }
+  }
+  return <Layout><section className="profile-page wrap"><p className="eyebrow">QUẢN TRỊ NỘI DUNG</p><h1>Khung biên tập<br /><em>đang chờ nội dung.</em></h1><p>Đây là khung nhập liệu và xét duyệt; dữ liệu chi tiết do thành viên biên tập cung cấp sau.</p>{notice && <p className={notice.includes('Đã') ? 'form-success' : 'form-error'}>{notice}</p>}<div className="profile-layout"><aside className="profile-card"><h2>Điểm đến</h2>{destinations.map((destination) => <button key={destination.id} type="button" className="text-link" onClick={() => selectDestination(destination)}>{destination.name || 'Chưa đặt tên'} — {destination.status}</button>)}</aside>{selected ? <form className="profile-form" onSubmit={save}><h3>Biên tập điểm đến</h3><label>Tên điểm đến<input value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label><label>Tỉnh/thành<input value={form.province || ''} onChange={(e) => setForm({ ...form, province: e.target.value })} /></label><label>Mô tả ngắn<textarea value={form.shortDescription || ''} onChange={(e) => setForm({ ...form, shortDescription: e.target.value })} /></label><label>Mô tả chi tiết<textarea value={form.description || ''} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label><label>Thời điểm tham quan<input value={form.bestTime || ''} onChange={(e) => setForm({ ...form, bestTime: e.target.value })} /></label><label>Ngân sách<input value={form.budget || ''} onChange={(e) => setForm({ ...form, budget: e.target.value })} /></label><label>Thời lượng gợi ý<input value={form.duration || ''} onChange={(e) => setForm({ ...form, duration: e.target.value })} /></label><label>Vĩ độ<input value={form.latitude || ''} onChange={(e) => setForm({ ...form, latitude: e.target.value })} /></label>  <label>Kinh độ<input value={form.longitude || ''} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /></label><label>Phương tiện di chuyển (JSON)<textarea value={form.transportation || ''} onChange={(e) => setForm({ ...form, transportation: e.target.value })} placeholder={'{"recommendation":"Máy bay + taxi","options":["Máy bay","Xe khách"]}'} /></label><label>Nguồn và ghi chú biên tập<textarea value={form.sourceNotes || ''} onChange={(e) => setForm({ ...form, sourceNotes: e.target.value })} /></label><label>Trạng thái<select value={form.status || 'draft'} onChange={(e) => setForm({ ...form, status: e.target.value })}><option value="draft">Nháp</option><option value="pending">Chờ duyệt</option><option value="published">Xuất bản</option><option value="archived">Lưu trữ</option></select></label><label>Xét duyệt<select value={form.reviewStatus || 'draft'} onChange={(e) => setForm({ ...form, reviewStatus: e.target.value })}><option value="draft">Nháp</option><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="rejected">Từ chối</option></select></label><button className="button" type="submit">Lưu thay đổi <Check size={16} /></button></form> : <div className="profile-form"><h3>Chọn một điểm đến để biên tập</h3><p className="muted-copy">Quiz hiện có {quizzes.length} bộ; khung sửa quiz sẽ được mở ở vòng tiếp theo sau khi dữ liệu/định dạng câu hỏi được nhóm xác nhận.</p></div>}</div></section></Layout>;
+}
+
 function ProfilePage() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, logout } = useAuth();
   const [displayName, setDisplayName] = useState(user.displayName);
   const [username, setUsername] = useState(user.username);
   const [avatar, setAvatar] = useState(user.avatar || '');
   const [notice, setNotice] = useState('');
+  const [passwordNotice, setPasswordNotice] = useState('');
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', password: '', confirmPassword: '' });
+  const [sessions, setSessions] = useState([]);
   const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  useEffect(() => {
+    api('/users/me/sessions').then(({ sessions: rows }) => setSessions(rows)).catch((error) => setPasswordNotice(error.message));
+  }, []);
   async function submit(e) {
     e.preventDefault(); setBusy(true); setNotice('');
     try { const { user: updated } = await api('/users/me/profile', { method: 'PUT', body: JSON.stringify({ displayName, username, avatar }) }); updateUser(updated); setNotice('Hồ sơ đã được cập nhật.'); }
     catch (error) { setNotice(error.message); } finally { setBusy(false); }
   }
-  return <Layout><section className="profile-page wrap"><p className="eyebrow">THÔNG TIN CÁ NHÂN</p><h1>Chân dung<br /><em>người lữ hành.</em></h1><div className="profile-layout"><aside className="profile-card"><div className="profile-avatar">{avatar ? <Image src={avatar} alt="Ảnh đại diện" /> : user.displayName[0]}</div><h2>{user.displayName}</h2><span>@{user.username}</span><Link to="/passport" className="text-link">Xem hộ chiếu <ArrowRight size={15} /></Link></aside><form className="profile-form" onSubmit={submit}><h3>Chỉnh sửa thông tin</h3><label>Tên hiển thị<input required minLength="2" maxLength="100" value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label><label>Tên đăng nhập<input required minLength="3" maxLength="50" value={username} onChange={(e) => setUsername(e.target.value)} /></label><label>Ảnh đại diện (URL)<input type="url" value={avatar} onChange={(e) => setAvatar(e.target.value)} placeholder="https://..." /></label><label>Email<input disabled value={user.email} /></label>{notice && <p className={notice.includes('cập nhật') ? 'form-success' : 'form-error'}>{notice}</p>}<button className="button" disabled={busy}>{busy ? 'Đang lưu...' : 'Lưu thay đổi'} <Check size={16} /></button></form></div></section></Layout>;
+  async function changePassword(e) {
+    e.preventDefault();
+    setPasswordNotice('');
+    try {
+      const data = await api('/users/me/password', { method: 'PUT', body: JSON.stringify(passwordForm) });
+      setPasswordForm({ currentPassword: '', password: '', confirmPassword: '' });
+      setPasswordNotice(data.message);
+    } catch (error) { setPasswordNotice(error.message); }
+  }
+  async function requestVerification() {
+    setPasswordNotice('');
+    try { const data = await api('/auth/verify-email/request', { method: 'POST', body: '{}' }); setPasswordNotice(data.message); }
+    catch (error) { setPasswordNotice(error.message); }
+  }
+  async function revokeSession(id) {
+    try {
+      await api(`/users/me/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      setSessions((current) => current.filter((session) => session.id !== id));
+      if (sessions.find((session) => session.id === id)?.isCurrent) {
+        await logout();
+        navigate('/login');
+      }
+    } catch (error) { setPasswordNotice(error.message); }
+  }
+  async function revokeAllSessions() {
+    if (!window.confirm('Đăng xuất tất cả thiết bị? Phiên hiện tại cũng sẽ kết thúc.')) return;
+    try {
+      await api('/users/me/sessions', { method: 'DELETE' });
+      setSessions([]);
+      await logout();
+      navigate('/login');
+    } catch (error) { setPasswordNotice(error.message); }
+  }
+  async function deleteAccount() {
+    if (!window.confirm('Xóa tài khoản và toàn bộ dữ liệu cá nhân? Thao tác này không thể hoàn tác.')) return;
+    const password = window.prompt('Nhập mật khẩu hiện tại để xác nhận xóa tài khoản');
+    if (!password) return;
+    try {
+      await api('/users/me/account', { method: 'DELETE', body: JSON.stringify({ password }) });
+      await logout();
+      navigate('/');
+    } catch (error) { setPasswordNotice(error.message); }
+  }
+  return <Layout><section className="profile-page wrap"><p className="eyebrow">THÔNG TIN CÁ NHÂN</p><h1>Chân dung<br /><em>người lữ hành.</em></h1><div className="profile-layout"><aside className="profile-card"><div className="profile-avatar">{avatar ? <Image src={avatar} alt="Ảnh đại diện" /> : user.displayName[0]}</div><h2>{user.displayName}</h2><span>@{user.username}</span><Link to="/passport" className="text-link">Xem hộ chiếu <ArrowRight size={15} /></Link></aside><div><form className="profile-form" onSubmit={submit}><h3>Chỉnh sửa thông tin</h3><label>Tên hiển thị<input required minLength="2" maxLength="100" value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label><label>Tên đăng nhập<input required minLength="3" maxLength="50" value={username} onChange={(e) => setUsername(e.target.value)} /></label><label>Ảnh đại diện (URL)<input type="url" value={avatar} onChange={(e) => setAvatar(e.target.value)} placeholder="https://..." /></label><label>Email<input disabled value={user.email} /></label><div>{user.emailVerified ? <p className="form-success">Email đã xác minh.</p> : <button type="button" className="text-link" onClick={requestVerification}>Gửi yêu cầu xác minh email</button>}</div>{notice && <p className={notice.includes('cập nhật') ? 'form-success' : 'form-error'}>{notice}</p>}<button className="button" disabled={busy}>{busy ? 'Đang lưu...' : 'Lưu thay đổi'} <Check size={16} /></button></form><form className="profile-form" onSubmit={changePassword}><h3>Đổi mật khẩu</h3><label>Mật khẩu hiện tại<input type="password" required value={passwordForm.currentPassword} onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })} /></label><label>Mật khẩu mới<input type="password" required minLength="8" value={passwordForm.password} onChange={(e) => setPasswordForm({ ...passwordForm, password: e.target.value })} /></label><label>Xác nhận mật khẩu mới<input type="password" required value={passwordForm.confirmPassword} onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })} /></label>{passwordNotice && <p className={passwordNotice.includes('đã') ? 'form-success' : 'form-error'}>{passwordNotice}</p>}<button className="button" type="submit">Cập nhật mật khẩu <Check size={16} /></button></form><section className="profile-form"><h3>Phiên đăng nhập</h3>{sessions.map((session) => <div className="saved-actions" key={session.id}><span>{session.isCurrent ? 'Phiên hiện tại' : 'Thiết bị khác'} · {session.expiresAt ? new Date(session.expiresAt).toLocaleDateString('vi-VN') : 'Không giới hạn'}</span><button type="button" className="text-button" onClick={() => revokeSession(session.id)}>Đăng xuất</button></div>)}<button type="button" className="text-button" onClick={revokeAllSessions}>Đăng xuất tất cả thiết bị</button></section><section className="profile-form"><h3>Xóa tài khoản</h3><p>Xóa hồ sơ, dấu mộc, hành trình, yêu thích và nội dung cá nhân.</p><button type="button" className="text-button" onClick={deleteAccount}>Xóa tài khoản vĩnh viễn</button></section></div></div></section></Layout>;
 }
 
 function LibraryPage() {
@@ -743,12 +907,45 @@ function ItineraryPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   async function remove(id) { try { await api(`/users/me/itineraries/${id}`, { method: 'DELETE' }); setSaved((current) => current.filter((x) => x.id !== id)); } catch (error) { setNotice(error.message); } }
-  return <Layout><section className="itinerary-page wrap"><p className="eyebrow">CUỐN SỔ LÊN ĐƯỜNG / 01</p><h1>Chuyến đi của bạn,<br /><em>bắt đầu từ đây.</em></h1><p className="itinerary-lead">Chọn một nơi chốn, nhịp điệu và số ngày. Một lịch trình gợi ý sẽ giúp bạn khởi đầu.</p><div className="itinerary-builder"><div className="planner-controls"><label>ĐI ĐÂU?<select value={selected} onChange={(e) => setSelected(e.target.value)}>{destinations.map((d) => <option key={d.id} value={d.id}>{d.name} — {d.province}</option>)}</select></label><label>BAO NHIÊU NGÀY?<select value={days} onChange={(e) => setDays(e.target.value)}>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></label><label>NHỊP ĐIỆU CHUYẾN ĐI<select value={style} onChange={(e) => setStyle(e.target.value)}>{Object.keys(templates).map((x) => <option key={x}>{x}</option>)}</select></label><button className="button" onClick={save} disabled={busy || !destination}>{busy ? 'Đang lưu...' : editingId ? 'Cập nhật hành trình' : 'Lưu hành trình'} <Bookmark size={16} /></button>{editingId && <button className="text-button" onClick={() => setEditingId(null)}>Hủy chỉnh sửa</button>}{notice && <p className={notice.startsWith('Đã lưu') || notice.startsWith('Đã cập nhật') ? 'form-success' : 'form-error'} role="status">{notice}</p>}</div><div className="planner-preview"><div className="planner-image">{destination && <Image src={destination.coverImage} alt={destination.name} />}<span>{destination?.province}</span></div><div className="timeline">{Array.from({ length: Number(days) }, (_,i) => <div className="day-plan" key={i}><span>NGÀY {String(i+1).padStart(2,'0')}</span><div><h3>{i===0 ? `Chào ${destination?.name || 'bạn'} nhé!` : `${destination?.name || 'Hành trình'} · ngày ${i+1}`}</h3><p><b>Sáng</b> {templates[style][i%3]}</p><p><b>Chiều</b> {templates[style][(i+1)%3]}</p><p><b>Tối</b> Thưởng thức món ngon địa phương và ghi lại một kỷ niệm.</p></div></div>)}</div></div></div><section className="saved-itineraries"><div className="section-heading compact"><div><p className="eyebrow">NHỮNG TRANG ĐÃ GẤP LẠI</p><h2>Hành trình <em>đã lưu.</em></h2></div></div>{saved.length ? <div className="saved-list">{saved.map((item) => {const d=destinations.find((x) => x.id===item.destinationId); return <article key={item.id}><div><span className="eyebrow">{d?.name || 'VIỆT NAM'} · {item.days} NGÀY</span><h3>{item.title}</h3><span>{item.style}</span></div><div className="saved-actions"><button className="text-button" onClick={() => edit(item)}>Sửa</button><button className="text-button" onClick={() => remove(item.id)}>Xóa</button></div></article>;})}</div> : <p className="muted-copy">Hành trình bạn lưu sẽ được giữ lại ở đây.</p>}</section></section></Layout>;
+  async function share(id) {
+    try {
+      const data = await api(`/users/me/itineraries/${id}/share`, { method: 'POST' });
+      const url = `${window.location.origin}${data.url}`;
+      if (navigator.share) await navigator.share({ title: 'Hành trình VietStamp', url });
+      else {
+        await navigator.clipboard.writeText(url);
+        setNotice('Đã sao chép liên kết hành trình.');
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') setNotice(error.message);
+    }
+  }
+  async function revokeShare(id) {
+    try {
+      await api(`/users/me/itineraries/${id}/share`, { method: 'DELETE' });
+      setNotice('Liên kết chia sẻ đã được thu hồi.');
+    } catch (error) { setNotice(error.message); }
+  }
+  return <Layout><section className="itinerary-page wrap"><p className="eyebrow">CUỐN SỔ LÊN ĐƯỜNG / 01</p><h1>Chuyến đi của bạn,<br /><em>bắt đầu từ đây.</em></h1><p className="itinerary-lead">Chọn một nơi chốn, nhịp điệu và số ngày. Một lịch trình gợi ý sẽ giúp bạn khởi đầu.</p><div className="itinerary-builder"><div className="planner-controls"><label>ĐI ĐÂU?<select value={selected} onChange={(e) => setSelected(e.target.value)}>{destinations.map((d) => <option key={d.id} value={d.id}>{d.name} — {d.province}</option>)}</select></label><label>BAO NHIÊU NGÀY?<select value={days} onChange={(e) => setDays(e.target.value)}>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></label><label>NHỊP ĐIỆU CHUYẾN ĐI<select value={style} onChange={(e) => setStyle(e.target.value)}>{Object.keys(templates).map((x) => <option key={x}>{x}</option>)}</select></label><button className="button" onClick={save} disabled={busy || !destination}>{busy ? 'Đang lưu...' : editingId ? 'Cập nhật hành trình' : 'Lưu hành trình'} <Bookmark size={16} /></button>{editingId && <button className="text-button" onClick={() => setEditingId(null)}>Hủy chỉnh sửa</button>}{notice && <p className={notice.startsWith('Đã lưu') || notice.startsWith('Đã cập nhật') ? 'form-success' : 'form-error'} role="status">{notice}</p>}</div><div className="planner-preview"><div className="planner-image">{destination && <Image src={destination.coverImage} alt={destination.name} />}<span>{destination?.province}</span></div><div className="timeline">{Array.from({ length: Number(days) }, (_,i) => <div className="day-plan" key={i}><span>NGÀY {String(i+1).padStart(2,'0')}</span><div><h3>{i===0 ? `Chào ${destination?.name || 'bạn'} nhé!` : `${destination?.name || 'Hành trình'} · ngày ${i+1}`}</h3><p><b>Sáng</b> {templates[style][i%3]}</p><p><b>Chiều</b> {templates[style][(i+1)%3]}</p><p><b>Tối</b> Thưởng thức món ngon địa phương và ghi lại một kỷ niệm.</p></div></div>)}</div></div></div><section className="saved-itineraries"><div className="section-heading compact"><div><p className="eyebrow">NHỮNG TRANG ĐÃ GẤP LẠI</p><h2>Hành trình <em>đã lưu.</em></h2></div></div>{saved.length ? <div className="saved-list">{saved.map((item) => {const d=destinations.find((x) => x.id===item.destinationId); return <article key={item.id}><div><span className="eyebrow">{d?.name || 'VIỆT NAM'} · {item.days} NGÀY</span><h3>{item.title}</h3><span>{item.style}</span></div>  <div className="saved-actions"><button className="text-button" onClick={() => edit(item)}>Sửa</button><button className="text-button" onClick={() => share(item.id)}>Chia sẻ</button><button className="text-button" onClick={() => revokeShare(item.id)}>Thu hồi</button><button className="text-button" onClick={() => window.print()}>Xuất PDF / In</button><button className="text-button" onClick={() => remove(item.id)}>Xóa</button></div></article>;})}</div> : <p className="muted-copy">Hành trình bạn lưu sẽ được giữ lại ở đây.</p>}</section></section></Layout>;
+}
+
+function SharedItineraryPage() {
+  const { token } = useParams();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api(`/shared/itineraries/${encodeURIComponent(token)}`)
+      .then(setData)
+      .catch((error) => setError(error.message));
+  }, [token]);
+  if (error) return <Layout><div className="empty-state"><h1>Liên kết không khả dụng</h1><p>{error}</p></div></Layout>;
+  if (!data) return <Layout><div className="loading">Đang mở hành trình được chia sẻ...</div></Layout>;
+  return <Layout><section className="itinerary-page wrap"><p className="eyebrow">HÀNH TRÌNH ĐƯỢC CHIA SẺ</p><h1>{data.itinerary.title}</h1><p>{data.destination?.name || 'Việt Nam'} · {data.itinerary.days} ngày · {data.itinerary.style || 'Cân bằng'}</p><button className="button" onClick={() => window.print()}>Xuất PDF / In</button><div className="timeline">{data.itinerary.schedule?.map((day) => <div className="day-plan" key={day.day}><span>NGÀY {String(day.day).padStart(2, '0')}</span><div><p><b>Sáng</b> {day.morning}</p><p><b>Chiều</b> {day.afternoon}</p><p><b>Tối</b> {day.evening}</p></div></div>)}</div></section></Layout>;
 }
 
 function NotFound() { return <Layout><div className="empty-state"><p className="eyebrow">404 / LẠC MẤT RỒI</p><h1>Trang này chưa có<br /><em>trên bản đồ.</em></h1><Link className="button" to="/">Quay về trang chủ <ArrowRight size={16} /></Link></div></Layout>; }
 
 export default function App() {
   const { user, loading } = useAuth();
-  return <Routes><Route path="/" element={<HomePage />} /><Route path="/destinations" element={<DestinationsPage />} /><Route path="/destinations/:slug" element={<DetailPage />} /><Route path="/stories" element={<StoriesPage />} /><Route path="/stories/:slug" element={<StoryDetailPage />} /><Route path="/hidden-vietnam" element={<HiddenVietnamPage />} /><Route path="/community" element={<CommunityFeedPage />} /><Route path="/community/new" element={<Protected><CommunityComposerPage /></Protected>} /><Route path="/community/:id" element={<CommunityPostPage />} /><Route path="/moderation" element={<Protected><ModerationPage /></Protected>} /><Route path="/login" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage />} /><Route path="/register" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage mode="register" />} /><Route path="/passport" element={<Protected><PassportPage /></Protected>} /><Route path="/profile" element={<Protected><ProfilePage /></Protected>} /><Route path="/library" element={<Protected><LibraryPage /></Protected>} /><Route path="/journal" element={<Protected><JournalPage /></Protected>} /><Route path="/itinerary" element={<Protected><ItineraryPage /></Protected>} /><Route path="*" element={<NotFound />} /></Routes>;
+  return <Routes><Route path="/" element={<HomePage />} /><Route path="/shared/itinerary/:token" element={<SharedItineraryPage />} /><Route path="/destinations" element={<DestinationsPage />} /><Route path="/destinations/:slug" element={<DetailPage />} /><Route path="/stories" element={<StoriesPage />} /><Route path="/stories/:slug" element={<StoryDetailPage />} /><Route path="/hidden-vietnam" element={<HiddenVietnamPage />} /><Route path="/community" element={<CommunityFeedPage />} /><Route path="/community/new" element={<Protected><CommunityComposerPage /></Protected>} /><Route path="/community/:id" element={<CommunityPostPage />} /><Route path="/moderation" element={<Protected><ModerationPage /></Protected>} /><Route path="/admin/content" element={<Protected><AdminContentPage /></Protected>} /><Route path="/login" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage />} /><Route path="/register" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage mode="register" />} /><Route path="/forgot-password" element={<ForgotPasswordPage />} /><Route path="/reset-password" element={<ResetPasswordPage />} /><Route path="/verify-email" element={<VerifyEmailPage />} /><Route path="/passport" element={<Protected><PassportPage /></Protected>} /><Route path="/profile" element={<Protected><ProfilePage /></Protected>} /><Route path="/library" element={<Protected><LibraryPage /></Protected>} /><Route path="/journal" element={<Protected><JournalPage /></Protected>} /><Route path="/itinerary" element={<Protected><ItineraryPage /></Protected>} /><Route path="*" element={<NotFound />} /></Routes>;
 }

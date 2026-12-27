@@ -638,3 +638,19 @@ h1 em, h2 em, h3 em { color: var(--red); font-weight: 500; }
   .community-detail > header h1 { font-size: 43px; }
   .community-article-body p { font-size: 12px; }
 }
+
+@media print {
+  .site-header,
+  .footer,
+  .button,
+  .saved-actions,
+  .text-button,
+  .service-alert { display: none !important; }
+  body { background: #fff; }
+  .wrap { max-width: 100%; width: 100%; }
+  .itinerary-page,
+  .shared-itinerary { padding: 20px 0; }
+  .timeline,
+  .planner-preview { break-inside: avoid; }
+  .day-plan { break-inside: avoid; border-bottom: 1px solid #ddd; }
+}

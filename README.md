@@ -1,63 +1,234 @@
 # VietStamp
 
-VietStamp là website khám phá du lịch Việt Nam theo tâm trạng, đọc stories văn hóa, sưu tập dấu mộc hộ chiếu số và lưu lịch trình cá nhân trong thư viện/nhật ký.
+VietStamp là nhật ký khám phá du lịch Việt Nam theo tâm trạng. Người dùng có thể tìm điểm đến, đọc stories văn hóa, khám phá các địa danh ít phổ biến, làm quiz, sưu tập dấu mộc hộ chiếu, lưu nội dung yêu thích và tạo hành trình cá nhân.
+
+## Chức năng
+
+- Khám phá 8 điểm đến: Đà Lạt, Phú Quốc, Hà Giang, Sa Pa, Hội An, Huế, Hạ Long và Ninh Bình.
+- Tìm và lọc điểm đến theo từ khóa, tâm trạng, ngân sách, tỉnh/thành và thời lượng.
+- Xem trang chi tiết: mô tả, thời điểm tham quan, thời gian gợi ý, ngân sách, địa điểm nổi bật và món ăn địa phương.
+- Xem tọa độ/bản đồ OpenStreetMap, phương tiện di chuyển và tính khoảng cách đường chim bay từ vị trí hiện tại.
+- Đọc Stories & Culture và các câu chuyện về hành trình, âm nhạc, văn hóa và con người.
+- Khám phá Hidden Vietnam theo chủ đề và địa danh ít phổ biến.
+- Theo dõi cộng đồng và lưu nội dung/địa điểm vào thư viện cá nhân.
+- Tải ảnh và quản lý nội dung upload khi backend/storage được cấu hình.
+- Đăng ký, đăng nhập, đăng xuất, xác minh email và cập nhật hồ sơ.
+- Quên mật khẩu, đặt lại mật khẩu và đổi mật khẩu từ trang hồ sơ.
+- Xem các phiên đăng nhập; đăng xuất từng phiên hoặc tất cả thiết bị.
+- Xóa tài khoản sau khi xác nhận mật khẩu.
+- Lưu/yêu thích điểm đến.
+- Làm quiz 10 câu cho từng điểm đến.
+- Nhận dấu mộc khi đạt ít nhất 70%; bảo đảm không nhận trùng dấu mộc.
+- Theo dõi lịch sử quiz, huy hiệu và số liệu trong hộ chiếu cá nhân.
+- Tạo, xem, sửa và xóa hành trình mẫu theo điểm đến, số ngày và nhịp điệu.
+- Chia sẻ hành trình bằng liên kết công khai, thu hồi liên kết và xuất trang hành trình qua chế độ in/PDF.
+- Khung quản trị nội dung điểm đến và quiz với trạng thái nháp, chờ duyệt, xuất bản, lưu trữ và xét duyệt.
+
+## Hướng dẫn sử dụng
+
+### Người dùng truy cập chung
+
+1. Mở trang chủ và chọn **Tìm nơi mình thuộc về**.
+2. Dùng ô tìm kiếm, bộ lọc tâm trạng hoặc bộ lọc ngân sách.
+3. Chọn **Khám phá** trên thẻ điểm đến để xem chi tiết.
+4. Xem địa điểm nên ghé, món ăn địa phương, thời gian thích hợp và ngân sách.
+5. Nếu điểm đến có tọa độ, mở bản đồ hoặc tính khoảng cách từ vị trí hiện tại.
+
+### Tài khoản và hộ chiếu
+
+1. Chọn **Đăng nhập** hoặc **Tạo tài khoản**.
+2. Sau khi đăng ký, tên hiển thị, tên đăng nhập và mật khẩu được lưu qua session PostgreSQL.
+3. Mở **Hộ chiếu của tôi** để xem:
+   - dấu mộc đã sưu tập;
+   - nơi đã yêu thích;
+   - huy hiệu đã mở khóa;
+   - lịch sử làm quiz;
+   - hành trình đã lưu.
+4. Mở **Hồ sơ của tôi** để cập nhật tên hiển thị, tên đăng nhập và URL ảnh đại diện.
+5. Trong hồ sơ, đổi mật khẩu, yêu cầu xác minh email, xem phiên đăng nhập hoặc xóa tài khoản.
+
+### Khôi phục và xác minh tài khoản
+
+1. Chọn **Quên mật khẩu** ở trang đăng nhập.
+2. Nhập email; hệ thống không công khai email có tồn tại hay không.
+3. Mở liên kết đặt lại mật khẩu nhận qua email.
+4. Đặt mật khẩu mới; mật khẩu cũ ngừng sử dụng.
+5. Trong hồ sơ, chọn gửi yêu cầu xác minh email hoặc xác minh mật khẩu trực tiếp.
+6. Liên kết xác minh/đặt lại dùng token hash, có thời hạn và chỉ dùng một lần.
+
+Email được gửi qua adapter `server/src/auth/email-service.js`. Môi trường local ghi yêu cầu ra console/log; provider email thật sẽ được cấu hình sau.
+
+### Làm quiz và nhận dấu mộc
+
+1. Mở trang chi tiết của một điểm đến.
+2. Chọn **Thử thách nhận dấu mộc** hoặc **Bắt đầu quiz**.
+3. Trả lời đủ 10 câu.
+4. Chọn **Nộp câu trả lời**.
+5. Màn hình kết quả hiển thị số câu đúng, phần trăm điểm và trạng thái đạt/thử lại.
+6. Khi đạt 70% trở lên, dấu mộc được ghi vào hộ chiếu. Điểm mốc và huy hiệu được cập nhật ở backend.
+
+### Tạo hành trình
+
+1. Chọn **Lên hành trình** sau khi đăng nhập.
+2. Chọn điểm đến, số ngày từ 1–5 và nhịp điệu.
+3. Xem bản xem trước theo từng ngày.
+4. Chọn **Lưu hành trình**.
+5. Dùng nút **Sửa**, **Chia sẻ**, **Thu hồi** hoặc **Xuất PDF / In** trong danh sách hành trình đã lưu.
+6. Liên kết chia sẻ công khai có thể thu hồi để ngừng truy cập.
+
+### Quản trị nội dung
+
+Tài khoản có role `admin` có thêm menu **Quản trị nội dung**.
+
+1. Chọn điểm đến cần biên tập.
+2. Cập nhật mô tả, tọa độ, thời lượng, ngân sách, nguồn và phương tiện di chuyển.
+3. Chọn trạng thái xuất bản và trạng thái duyệt.
+4. Chỉ nội dung có `status=published` và `reviewStatus=approved` được API công khai trả về.
+5. Thành viên nhóm nhập dữ liệu sau sẽ được xét duyệt trước khi xuất bản.
+
+## Bản trang tĩnh và bản đầy đủ
+
+| Tính năng                                     | GitHub Pages          | Local full-stack                                |
+| --------------------------------------------- | --------------------- | ----------------------------------------------- |
+| Trang chủ, điểm đến, bộ lọc và trang chi tiết | Có                    | Có                                              |
+| Dữ liệu 8 điểm đến mẫu                        | Có                    | Có, lấy từ PostgreSQL                           |
+| Hình ảnh và ghi công nguồn                    | Có                    | Có                                              |
+| Đăng ký, đăng nhập, đăng xuất                 | Không                 | Có                                              |
+| Hồ sơ, yêu thích, quiz và dấu mộc             | Không                 | Có                                              |
+| Lịch sử quiz và huy hiệu                      | Không                 | Có                                              |
+| Tạo/sửa/xóa hành trình                        | Không                 | Có                                              |
+| Stories, Hidden Vietnam và cộng đồng          | Có nội dung công khai | Có đầy đủ luồng backend                         |
+| Xác minh email và khôi phục mật khẩu          | Không                 | Có khung API và UI; email provider chờ cấu hình |
+| Phiên đăng nhập và xóa tài khoản              | Không                 | Có                                              |
+| Chia sẻ/thu hồi hành trình và in/PDF          | Không                 | Có                                              |
+| Bản đồ, khoảng cách và phương tiện di chuyển  | Không                 | Có khung dữ liệu và UI                          |
+| Quản trị/duyệt nội dung điểm đến/quiz         | Không                 | Có cho tài khoản admin                          |
+
+Bản GitHub Pages là bản xem trước giao diện và dữ liệu demo, không lưu tài khoản hay hành trình. Chạy frontend cùng backend để sử dụng đầy đủ tính năng.
 
 ## Yêu cầu
 
-- Node.js 20 trở lên.
-- PostgreSQL cục bộ đang chạy.
-- Database PostgreSQL `vietstamp`.
+- Node.js 20 trở lên; khuyến nghị Node.js 22.
+- PostgreSQL cục bộ.
+- Một database tên `vietstamp`.
 
-## Thiết lập
+## Cài đặt và chạy local
 
-1. Cấu hình `server/.env` theo `server/.env.example`. Không commit file `.env`.
-2. Cài dependencies tại thư mục gốc bằng `npm install`, sau đó chạy `npm install --prefix client` và `npm install --prefix server`.
-3. Đồng bộ schema và dữ liệu khởi tạo:
+1. Cài dependencies:
 
-   Chỉ chạy các lệnh dưới đây khi `DATABASE_URL` đang trỏ tới PostgreSQL local. Không chạy `db:push` hoặc seed với URL Supabase Production.
+   ```powershell
+   npm install
+   npm install --prefix client
+   npm install --prefix server
+   ```
+
+2. Tạo `server/.env` theo mẫu `server/.env.example`:
+
+   ```dotenv
+   NODE_ENV=development
+   PORT=3000
+   DATABASE_URL=postgresql://postgres:<mat-khau>@localhost:5432/vietstamp
+   # Hoặc dùng SUPABASE_URL thay cho DATABASE_URL:
+   SUPABASE_URL=postgresql://postgres:<mat-khau>@<host>:5432/postgres
+   SESSION_SECRET=<chuoi-ngau-nhien-it-nhat-32-ky-tu>
+   SESSION_COOKIE_NAME=vietstamp.sid
+   ```
+
+   Runtime và Drizzle hỗ trợ `DATABASE_URL` hoặc `SUPABASE_URL`. Không commit mật khẩu, `SUPABASE_PASSWORD` hoặc `SESSION_SECRET`.
+
+3. Đồng bộ schema và nạp dữ liệu mẫu:
+
+   Chỉ chạy các lệnh dưới đây khi database URL đang trỏ tới PostgreSQL local. Không chạy `db:push` hoặc seed vào Supabase Production nếu chưa có xác nhận.
 
    ```powershell
    npm run db:push --prefix server
    npm run db:seed --prefix server
    ```
 
-4. Chạy frontend và backend cùng lúc:
+4. Chạy frontend và backend:
 
    ```powershell
    npm run dev
    ```
 
-Frontend: http://localhost:5173  
-API health: http://localhost:3000/api/health
+Địa chỉ:
 
-Trong PowerShell trên máy này, dùng `npm.cmd` thay cho `npm` nếu execution policy chặn `npm.ps1`.
+- Frontend: http://localhost:5173
+- API health: http://localhost:3000/api/health
+- API: http://localhost:3000/api
 
-## Bản xem trước trên GitHub Pages
+Trong PowerShell, dùng `npm.cmd` thay cho `npm` nếu Windows execution policy chặn `npm.ps1`.
 
-Trang tĩnh được xuất bản tại https://aeshium.github.io/VietStamp/ sau khi bật Pages:
+## Database và migration
 
-1. Mở **Settings → Pages** trong repository.
-2. Ở **Build and deployment**, chọn **GitHub Actions** làm nguồn.
-3. Push thay đổi lên nhánh `main` (hoặc chạy thủ công workflow **Deploy GitHub Pages** trong tab **Actions**).
+PostgreSQL được truy cập qua Drizzle ORM:
 
-Workflow `.github/workflows/deploy-pages.yml` sẽ build frontend và tự triển khai thư mục `client/dist`. Bản Pages có danh sách/lọc điểm đến, trang chi tiết, Stories & Culture và Hidden Vietnam; các nội dung biên tập công khai được đóng gói cùng frontend. Đăng nhập, hộ chiếu cá nhân, chấm quiz, yêu thích và lưu hồ sơ/lịch trình cần Express cùng PostgreSQL, nên không hoạt động trên hosting tĩnh. Chạy `npm run dev` để dùng đầy đủ tính năng với backend local.
+```powershell
+npm run db:push --prefix server
+npm run db:generate --prefix server
+npm run db:migrate --prefix server
+npm run db:studio --prefix server
+```
 
-## Hạ tầng Vercel và Storage (Phase 1A–1E)
+`db:push` phù hợp cho phát triển local. `db:generate` và `db:migrate` dùng cho thay đổi schema có quy trình migration rõ ràng.
 
-Repository đã chuẩn bị Express Function tại `api/[...path].js`, SPA fallback/build trong `vercel.json`, và pool PostgreSQL riêng cho local/Vercel. Cấu hình này chưa được triển khai hoặc kết nối Supabase; Vercel environment variables cũng chưa được cấu hình trong dashboard. Preview và Production sẽ cùng dùng Supabase Production, nên dữ liệu không được cô lập. Không chạy migration hoặc seed tự động khi deploy. Xem [hướng dẫn triển khai](docs/DEPLOYMENT.md) và [environment variables](docs/ENVIRONMENT.md).
+Các migration mới nhất:
+
+- `0006_sparkling_sheva_callister.sql`: xác minh email, token xác thực/đặt lại mật khẩu, trạng thái duyệt điểm đến và quiz.
+- `0007_spooky_barracuda.sql`: chia sẻ hành trình, tọa độ/bản đồ và phương tiện di chuyển.
+
+Đã áp dụng `0006` và `0007` vào database Production đang cấu hình; không chạy seed khi migration mới.
 
 ## Kiểm tra
 
 ```powershell
 npm run build
 npm test
+npm run test:e2e
 ```
 
-PostgreSQL local được quản lý bằng Drizzle ORM. `db:push` phù hợp cho phát triển local; các thay đổi schema mới có thể được ghi thành migration bằng `npm run db:generate --prefix server` và áp dụng bằng `npm run db:migrate --prefix server` trên database chưa có schema tương ứng.
+`npm test` chạy 28 test API/Node hiện có. `npm run test:e2e` chạy Playwright trên desktop Chrome và mobile Chrome; Playwright có cấu hình tại `client/playwright.config.js`.
+
+Chi tiết test API và kết quả kiểm thử tại [docs/TEST-REPORT.md](docs/TEST-REPORT.md).
+
+## Triển khai GitHub Pages
+
+Bản xem trước được cấu hình trong [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml).
+
+1. Mở **Settings → Pages** trong repository.
+2. Chọn **GitHub Actions** ở mục **Build and deployment**.
+3. Push lên nhánh `main` hoặc chạy thủ công workflow **Deploy GitHub Pages** trong tab **Actions**.
+
+Workflow build frontend bằng `VITE_STATIC_DEMO=true` và xuất thư mục `client/dist`.
+
+## Hạ tầng Vercel và Storage
+
+Repository có Express Function tại `api/[...path].js`, SPA fallback/build trong `vercel.json` và các pool kết nối riêng cho local/Vercel.
+
+- Cấu hình biến môi trường theo [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
+- Xem quy trình deploy và migration tại [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Storage và quy tắc upload được mô tả tại [docs/STORAGE.md](docs/STORAGE.md).
+- Preview và Production cần được cô lập bằng database/secret/storage riêng để tránh ghi nhầm dữ liệu.
+- Không chạy migration hoặc seed tự động khi deploy; chạy có chủ đích bằng lệnh Drizzle.
+
+## Phần nên bổ sung tiếp
+
+Luồng khung chính đã hoạt động trên môi trường local. Dữ liệu chi tiết vẫn đang chờ được nhóm biên tập cung cấp và xét duyệt.
+
+- Cung cấp mô tả dài/ngắn, địa điểm nổi bật, món ăn, thời điểm tham quan, tọa độ, phương tiện di chuyển và nguồn cho 8 điểm đến.
+- Cung cấp quiz mới: câu hỏi, 4 lựa chọn, đáp án đúng, giải thích, độ khó, danh mục và nguồn kiểm chứng.
+- Duyệt dữ liệu thành viên/góp sức cộng đồng.
+- Nối provider gửi email thật cho xác minh email và đặt lại mật khẩu.
+- Hoàn thiện tạo migration/session account/admin cho bản deploy production.
+- Xác minh vị trí thực tế qua API bản đồ khi provider được chọn.
+- Thêm liên kết đặt dịch vụ hoặc đối tác khi dữ liệu hợp lệ.
+- Mở rộng bộ lọc/tìm kiếm lưu trạng thái và phân trang.
+- Mở rộng Playwright cho đăng ký, đăng nhập, quiz, yêu thích, hành trình, tài khoản và admin.
+- Kiểm tra đa trình duyệt ngoài Chromium và hoàn thiện audit CORS/session/rate limit production.
 
 ## Ảnh
 
-Ảnh bìa 8 điểm đến hiện dùng 8 ảnh địa danh khác nhau từ Wikimedia Commons; bốn ảnh đã lưu trong `client/public/images/destinations/`, bốn ảnh còn lại tải trực tiếp từ Commons. Attribution và license được hiển thị dưới ảnh và ghi ở [docs/IMAGE-CREDITS.md](docs/IMAGE-CREDITS.md). Ảnh trang chủ và ảnh fallback vẫn dùng Unsplash.
+Ảnh bìa 8 điểm đến dùng ảnh địa danh từ Wikimedia Commons. Bốn ảnh lưu tại `client/public/images/destinations/`; bốn ảnh còn lại tải trực tiếp từ Commons. Attribution và license được hiển thị dưới ảnh và ghi tại [docs/IMAGE-CREDITS.md](docs/IMAGE-CREDITS.md). Ảnh trang chủ và ảnh fallback dùng Unsplash.
 
 ## Tài liệu
 

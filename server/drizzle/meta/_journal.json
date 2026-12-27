@@ -43,6 +43,20 @@
       "when": 1798210057059,
       "tag": "0005_session_store",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798339870879,
+      "tag": "0006_sparkling_sheva_callister",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798340638437,
+      "tag": "0007_spooky_barracuda",
+      "breakpoints": true
     }
   ]
 }

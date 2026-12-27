@@ -5,6 +5,7 @@ import { eq, inArray } from 'drizzle-orm';
 import handler from '../../api/[...path].js';
 import { db } from '../src/db/index.js';
 import * as schema from '../src/db/schema/index.js';
+import { createAuthToken } from '../src/auth/email-service.js';
 
 let server;
 let baseUrl;
@@ -76,6 +77,181 @@ test('local Vite origin can make credentialed CORS requests', async () => {
   assert.equal(response.status, 204);
   assert.equal(response.headers.get('access-control-allow-origin'), 'http://localhost:5173');
   assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
+});
+
+test('email, password, and admin content framework work securely', async () => {
+  const username = `framework_${Date.now()}`;
+  const email = `${username}@example.test`;
+  const registerResponse = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({
+      username,
+      email,
+      displayName: 'Framework Test',
+      password: 'test-password-123',
+      confirmPassword: 'test-password-123',
+    }),
+  });
+  assert.equal(registerResponse.status, 201);
+  const { user } = await registerResponse.json();
+  createdUserId = user.id;
+  const cookie = registerResponse.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  const request = (path, options = {}) => fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      Origin: baseUrl,
+      Cookie: cookie,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  });
+
+  assert.equal((await request('/api/admin/destinations')).status, 403);
+
+  await db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, user.id));
+
+  const adminDestinations = await request('/api/admin/destinations');
+  assert.equal(adminDestinations.status, 200);
+  const { destinations } = await adminDestinations.json();
+  assert.ok(destinations.length >= 8);
+
+  const destination = destinations[0];
+  const updateResponse = await request(`/api/admin/destinations/${destination.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      sourceNotes: 'Framework test only',
+      status: 'published',
+      reviewStatus: 'approved',
+    }),
+  });
+  assert.equal(updateResponse.status, 200);
+  await db.update(schema.destinations).set({
+    sourceNotes: destination.sourceNotes,
+    status: destination.status,
+    reviewStatus: destination.reviewStatus,
+  }).where(eq(schema.destinations.id, destination.id));
+
+  const { token: verificationToken, tokenHash: verificationHash } = createAuthToken();
+  await db.insert(schema.authTokens).values({
+    userId: user.id,
+    purpose: 'email_verification',
+    tokenHash: verificationHash,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+  });
+  const verificationResponse = await request('/api/auth/verify-email/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ token: verificationToken }),
+  });
+  assert.equal(verificationResponse.status, 200);
+  const [verifiedUser] = await db.select().from(schema.users).where(eq(schema.users.id, user.id));
+  assert.equal(verifiedUser.emailVerified, true);
+
+  const passwordChange = await request('/api/users/me/password', {
+    method: 'PUT',
+    body: JSON.stringify({
+      currentPassword: 'test-password-123',
+      password: 'new-test-password-123',
+      confirmPassword: 'new-test-password-123',
+    }),
+  });
+  assert.equal(passwordChange.status, 200);
+
+  const { token: resetToken, tokenHash: resetHash } = createAuthToken();
+  await db.insert(schema.authTokens).values({
+    userId: user.id,
+    purpose: 'password_reset',
+    tokenHash: resetHash,
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+  });
+  const resetResponse = await request('/api/auth/password/reset', {
+    method: 'POST',
+    body: JSON.stringify({
+      token: resetToken,
+      password: 'reset-test-password-123',
+      confirmPassword: 'reset-test-password-123',
+    }),
+  });
+  assert.equal(resetResponse.status, 200);
+
+  const oldPasswordLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({ identifier: email, password: 'test-password-123' }),
+  });
+  assert.equal(oldPasswordLogin.status, 401);
+  const resetPasswordLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({ identifier: email, password: 'reset-test-password-123' }),
+  });
+  assert.equal(resetPasswordLogin.status, 200);
+});
+
+test('session, account deletion, and itinerary sharing flows work', async () => {
+  const username = `account_${Date.now()}`;
+  const email = `${username}@example.test`;
+  const registerResponse = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({
+      username,
+      email,
+      displayName: 'Account Test',
+      password: 'test-password-123',
+      confirmPassword: 'test-password-123',
+    }),
+  });
+  assert.equal(registerResponse.status, 201);
+  const { user } = await registerResponse.json();
+  const cookie = registerResponse.headers.get('set-cookie')?.split(';')[0];
+  const request = (path, options = {}) => fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      Origin: baseUrl,
+      Cookie: cookie,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  });
+
+  const sessionsResponse = await request('/api/users/me/sessions');
+  assert.equal(sessionsResponse.status, 200);
+  const { sessions } = await sessionsResponse.json();
+  assert.ok(sessions.length >= 1);
+
+  const destinations = await (await request('/api/destinations')).json();
+  const itineraryResponse = await request('/api/users/me/itineraries', {
+    method: 'POST',
+    body: JSON.stringify({
+      destinationId: destinations.destinations[0].id,
+      title: 'Hành trình thử nghiệm',
+      days: 2,
+      style: 'Cân bằng',
+      schedule: [{ day: 1, morning: 'Buổi sáng', afternoon: 'Buổi chiều', evening: 'Buổi tối' }],
+    }),
+  });
+  assert.equal(itineraryResponse.status, 201);
+  const { itinerary } = await itineraryResponse.json();
+  const shareResponse = await request(`/api/users/me/itineraries/${itinerary.id}/share`, { method: 'POST' });
+  assert.equal(shareResponse.status, 200);
+  const share = await shareResponse.json();
+  assert.ok(share.shareToken);
+  const publicResponse = await fetch(`${baseUrl}/api/shared/itineraries/${share.shareToken}`);
+  assert.equal(publicResponse.status, 200);
+  assert.equal((await publicResponse.json()).itinerary.title, 'Hành trình thử nghiệm');
+
+  const revokeResponse = await request(`/api/users/me/itineraries/${itinerary.id}/share`, { method: 'DELETE' });
+  assert.equal(revokeResponse.status, 204);
+
+  const deleteResponse = await request('/api/users/me/account', {
+    method: 'DELETE',
+    body: JSON.stringify({ password: 'test-password-123' }),
+  });
+  assert.equal(deleteResponse.status, 204);
+  const [remainingUser] = await db.select().from(schema.users).where(eq(schema.users.id, user.id));
+  assert.equal(remainingUser, undefined);
 });
 
 test('destination API returns the seeded collection and does not expose quiz answers', async () => {
