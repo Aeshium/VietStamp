@@ -6,13 +6,12 @@ import pgSessionFactory from 'connect-pg-simple';
 import bcrypt from 'bcrypt';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { eq, and, ilike, or, inArray, ne, isNull } from 'drizzle-orm';
+import { eq, and, ilike, or, inArray, ne, isNull, desc, count, sql } from 'drizzle-orm';
 import { db, pool } from './db/index.js';
 import * as schema from './db/schema/index.js';
 import { getSessionStoreConfig } from './auth/session-store-config.js';
 import { getSessionCookieOptions, getSessionSecret, isDeploymentEnvironment, isTrustedRequestOrigin } from './auth/request-security.js';
 import { createAuthToken, EmailDeliveryError, sendAuthEmail } from './auth/email-service.js';
-import { editorialStories, hiddenPlaces } from '../../shared/editorial-content.js';
 import communityRouter from './community/router.js';
 
 const app = express();
@@ -45,6 +44,7 @@ app.use(session({
 
 const authLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const emailRequestLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
+const contentSubmissionLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 
 const requireAuth = (req, res, next) => {
   if (!req.session.userId) return res.status(401).json({ message: 'Yêu cầu đăng nhập.' });
@@ -57,6 +57,36 @@ const requireAdmin = async (req, res, next) => {
   if (!user || user.role !== 'admin') return res.status(403).json({ message: 'Chỉ quản trị viên mới có quyền truy cập.' });
   next();
 };
+
+const requireContentModerator = async (req, res, next) => {
+  try {
+    if (!req.session.userId) return res.status(401).json({ message: 'Yêu cầu đăng nhập.' });
+    const [user] = await db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, req.session.userId));
+    if (!user || !['moderator', 'admin'].includes(user.role)) {
+      return res.status(403).json({ message: 'Bạn không có quyền duyệt nội dung.' });
+    }
+    next();
+  } catch (error) { next(error); }
+};
+
+const slugify = (value) => value
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/[đĐ]/g, 'd')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-|-$/g, '')
+  .slice(0, 150);
+
+async function uniqueContentSlug(transaction, table, baseSlug, maxLength) {
+  for (let suffix = 0; suffix < 100; suffix += 1) {
+    const tail = suffix ? `-${suffix + 1}` : '';
+    const candidate = `${baseSlug.slice(0, maxLength - tail.length)}${tail}`;
+    const [existing] = await transaction.select({ id: table.id }).from(table).where(eq(table.slug, candidate));
+    if (!existing) return candidate;
+  }
+  throw new Error('Không thể tạo đường dẫn duy nhất cho nội dung.');
+}
 
 const safeUser = (user) => user ? {
   id: user.id,
@@ -266,25 +296,126 @@ app.get('/api/moods', async (_req, res, next) => {
   try { res.json({ moods: await db.select().from(schema.moods).orderBy(schema.moods.id) }); } catch (e) { next(e); }
 });
 
-app.get('/api/stories', (req, res) => {
-  const destination = typeof req.query.destination === 'string' ? req.query.destination.trim() : '';
-  const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
-  const search = typeof req.query.search === 'string' ? req.query.search.trim().toLocaleLowerCase('vi') : '';
-  const stories = editorialStories.filter((story) =>
-    (!destination || story.destinationSlug === destination)
-    && (!category || story.category === category)
-    && (!search || `${story.title} ${story.excerpt} ${story.category}`.toLocaleLowerCase('vi').includes(search)));
-  res.json({ stories });
+app.get('/api/stories', async (req, res, next) => {
+  try {
+    const destination = typeof req.query.destination === 'string' ? req.query.destination.trim() : '';
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const paged = req.query.page !== undefined || req.query.limit !== undefined;
+    const pagination = z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(48).default(12),
+    }).parse(req.query);
+    const conditions = [
+      eq(schema.editorialStories.status, 'published'),
+      eq(schema.editorialStories.reviewStatus, 'approved'),
+    ];
+    if (destination) conditions.push(eq(schema.destinations.slug, destination));
+    if (category) conditions.push(eq(schema.editorialStories.category, category));
+    if (search) conditions.push(or(
+      ilike(schema.editorialStories.title, `%${search}%`),
+      ilike(schema.editorialStories.excerpt, `%${search}%`),
+      ilike(schema.editorialStories.category, `%${search}%`),
+    ));
+    const where = and(...conditions);
+    const [{ total }] = paged
+      ? await db.select({ total: count() }).from(schema.editorialStories)
+        .leftJoin(schema.destinations, eq(schema.destinations.id, schema.editorialStories.destinationId))
+        .where(where)
+      : [{ total: null }];
+    let storiesQuery = db.select({
+      id: schema.editorialStories.id,
+      slug: schema.editorialStories.slug,
+      title: schema.editorialStories.title,
+      category: schema.editorialStories.category,
+      excerpt: schema.editorialStories.excerpt,
+      destinationId: schema.editorialStories.destinationId,
+      destinationSlug: schema.destinations.slug,
+      destinationName: schema.destinations.name,
+      readingMinutes: schema.editorialStories.readingMinutes,
+      sections: schema.editorialStories.sections,
+      sources: schema.editorialStories.sources,
+      coverImage: schema.editorialStories.coverImage,
+    }).from(schema.editorialStories)
+      .leftJoin(schema.destinations, eq(schema.destinations.id, schema.editorialStories.destinationId))
+      .where(where)
+      .orderBy(desc(schema.editorialStories.createdAt));
+    if (paged) storiesQuery = storiesQuery.limit(pagination.limit).offset((pagination.page - 1) * pagination.limit);
+    const stories = await storiesQuery;
+    const categoryRows = await db.select({ category: schema.editorialStories.category })
+      .from(schema.editorialStories)
+      .where(and(eq(schema.editorialStories.status, 'published'), eq(schema.editorialStories.reviewStatus, 'approved')));
+    res.json({
+      stories,
+      categories: [...new Set(categoryRows.map(({ category: value }) => value))].sort(),
+      ...(paged ? { pagination: { ...pagination, total } } : {}),
+    });
+  } catch (error) { next(error); }
 });
 
-app.get('/api/stories/:slug', (req, res) => {
-  const [story] = editorialStories.filter((item) => item.slug === req.params.slug);
-  if (!story) return res.status(404).json({ message: 'Không tìm thấy câu chuyện.' });
-  res.json({ story });
+app.get('/api/stories/:slug', async (req, res, next) => {
+  try {
+    const [story] = await db.select({
+      id: schema.editorialStories.id,
+      slug: schema.editorialStories.slug,
+      title: schema.editorialStories.title,
+      category: schema.editorialStories.category,
+      excerpt: schema.editorialStories.excerpt,
+      destinationId: schema.editorialStories.destinationId,
+      destinationSlug: schema.destinations.slug,
+      destinationName: schema.destinations.name,
+      readingMinutes: schema.editorialStories.readingMinutes,
+      sections: schema.editorialStories.sections,
+      sources: schema.editorialStories.sources,
+      coverImage: schema.editorialStories.coverImage,
+    }).from(schema.editorialStories)
+      .leftJoin(schema.destinations, eq(schema.destinations.id, schema.editorialStories.destinationId))
+      .where(and(
+        eq(schema.editorialStories.slug, req.params.slug),
+        eq(schema.editorialStories.status, 'published'),
+        eq(schema.editorialStories.reviewStatus, 'approved'),
+      ));
+    if (!story) return res.status(404).json({ message: 'Không tìm thấy câu chuyện.' });
+    res.json({ story });
+  } catch (error) { next(error); }
 });
 
-app.get('/api/hidden-vietnam', (_req, res) => {
-  res.json({ places: hiddenPlaces });
+app.get('/api/hidden-vietnam', async (req, res, next) => {
+  try {
+    const paged = req.query.page !== undefined || req.query.limit !== undefined;
+    const pagination = z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(48).default(12),
+    }).parse(req.query);
+    const where = and(eq(schema.hiddenPlaces.status, 'published'), eq(schema.hiddenPlaces.reviewStatus, 'approved'));
+    const [{ total }] = paged
+      ? await db.select({ total: count() }).from(schema.hiddenPlaces).where(where)
+      : [{ total: null }];
+    let placesQuery = db.select({
+      id: schema.hiddenPlaces.id,
+      slug: schema.hiddenPlaces.slug,
+      title: schema.hiddenPlaces.title,
+      province: schema.hiddenPlaces.province,
+      destinationSlug: schema.destinations.slug,
+      destinationName: schema.destinations.name,
+      summary: schema.hiddenPlaces.summary,
+      sourceTitle: schema.hiddenPlaces.sourceTitle,
+      sourceUrl: schema.hiddenPlaces.sourceUrl,
+      coverImage: schema.hiddenPlaces.coverImage,
+    }).from(schema.hiddenPlaces)
+      .leftJoin(schema.destinations, eq(schema.destinations.id, schema.hiddenPlaces.destinationId))
+      .where(where)
+      .orderBy(desc(schema.hiddenPlaces.createdAt));
+    if (paged) placesQuery = placesQuery.limit(pagination.limit).offset((pagination.page - 1) * pagination.limit);
+    const rows = await placesQuery;
+    res.json({
+      places: rows.map(({ sourceTitle, sourceUrl, ...place }) => ({
+      ...place,
+      source: { title: sourceTitle, url: sourceUrl },
+      })),
+      ...(paged ? { pagination: { ...pagination, total } } : {}),
+    });
+  } catch (error) { next(error); }
 });
 
 app.get('/api/admin/destinations', requireAdmin, async (req, res, next) => {
@@ -294,10 +425,49 @@ app.get('/api/admin/destinations', requireAdmin, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.post('/api/admin/destinations', requireAdmin, async (req, res, next) => {
+  try {
+    const data = z.object({
+      slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+      name: z.string().trim().min(1).max(100),
+      province: z.string().trim().min(1).max(100),
+      shortDescription: z.string().trim().min(1).max(1000),
+      description: z.string().trim().min(1).max(5000),
+      coverImage: z.union([z.string().url().max(1000), z.literal('')]).optional(),
+      bestTime: z.string().max(100).optional(),
+      budget: z.string().max(30).optional(),
+      duration: z.string().max(50).optional(),
+      latitude: z.string().max(30).optional(),
+      longitude: z.string().max(30).optional(),
+      highlights: z.object({
+        attractions: z.array(z.string().trim().min(1).max(180)).max(100).optional(),
+        cuisine: z.array(z.string().trim().min(1).max(180)).max(100).optional(),
+      }).nullable().optional(),
+      transportation: z.object({
+        recommendation: z.string().max(1000).optional(),
+        options: z.array(z.string().trim().min(1).max(180)).max(30).optional(),
+      }).nullable().optional(),
+      sourceNotes: z.string().max(5000).optional(),
+      status: z.enum(['draft', 'pending', 'published', 'archived']).default('draft'),
+      reviewStatus: z.enum(['draft', 'pending', 'approved', 'rejected']).default('draft'),
+    }).parse(req.body);
+    const [existing] = await db.select({ id: schema.destinations.id }).from(schema.destinations).where(eq(schema.destinations.slug, data.slug));
+    if (existing) return res.status(409).json({ message: 'Đường dẫn điểm đến đã được sử dụng.' });
+    const [destination] = await db.insert(schema.destinations).values({
+      ...data,
+      coverImage: data.coverImage || null,
+      reviewedBy: data.reviewStatus === 'approved' ? req.session.userId : null,
+      reviewedAt: data.reviewStatus === 'approved' ? new Date() : null,
+    }).returning();
+    res.status(201).json({ destination });
+  } catch (error) { next(error); }
+});
+
 app.put('/api/admin/destinations/:id', requireAdmin, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     const data = z.object({
+      slug: z.string().trim().min(2).max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
       name: z.string().trim().min(1).max(100).optional(),
       province: z.string().trim().min(1).max(100).optional(),
       shortDescription: z.string().trim().max(1000).optional(),
@@ -306,16 +476,28 @@ app.put('/api/admin/destinations/:id', requireAdmin, async (req, res, next) => {
       bestTime: z.string().max(100).optional(),
       budget: z.string().max(30).optional(),
       duration: z.string().max(50).optional(),
-      highlights: z.any().optional(),
+      highlights: z.object({
+        attractions: z.array(z.string().trim().min(1).max(180)).max(100).optional(),
+        cuisine: z.array(z.string().trim().min(1).max(180)).max(100).optional(),
+      }).nullable().optional(),
       latitude: z.string().max(30).optional(),
       longitude: z.string().max(30).optional(),
-      transportation: z.any().optional(),
+      transportation: z.object({
+        recommendation: z.string().max(1000).optional(),
+        options: z.array(z.string().trim().min(1).max(180)).max(30).optional(),
+      }).nullable().optional(),
       status: z.enum(['draft', 'pending', 'published', 'archived']).optional(),
       reviewStatus: z.enum(['draft', 'pending', 'approved', 'rejected']).optional(),
       sourceNotes: z.string().max(5000).optional(),
     }).parse(req.body);
+    if (data.slug) {
+      const [existing] = await db.select({ id: schema.destinations.id }).from(schema.destinations)
+        .where(and(eq(schema.destinations.slug, data.slug), ne(schema.destinations.id, id)));
+      if (existing) return res.status(409).json({ message: 'Đường dẫn điểm đến đã được sử dụng.' });
+    }
     const values = {
       ...data,
+      ...(data.coverImage === '' ? { coverImage: null } : {}),
       shortDescription: data.shortDescription,
       updatedAt: new Date(),
       ...(req.body.reviewStatus === 'approved' ? { reviewedBy: req.session.userId, reviewedAt: new Date() } : {}),
@@ -323,6 +505,338 @@ app.put('/api/admin/destinations/:id', requireAdmin, async (req, res, next) => {
     const [destination] = await db.update(schema.destinations).set(values).where(eq(schema.destinations.id, id)).returning();
     if (!destination) return res.status(404).json({ message: 'Không tìm thấy điểm đến.' });
     res.json({ destination });
+  } catch (error) { next(error); }
+});
+
+const storyContentSchema = z.object({
+  slug: z.string().trim().min(2).max(160).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  title: z.string().trim().min(1).max(180),
+  category: z.string().trim().min(1).max(100),
+  excerpt: z.string().trim().min(1).max(3000),
+  destinationId: z.number().int().positive().nullable().optional(),
+  readingMinutes: z.number().int().min(1).max(60).default(3),
+  sections: z.array(z.object({
+    heading: z.string().trim().min(1).max(180),
+    paragraphs: z.array(z.string().trim().min(1).max(5000)).min(1).max(30),
+  })).min(1).max(30),
+  sources: z.array(z.object({
+    title: z.string().trim().min(1).max(255),
+    url: z.string().url().max(1000),
+  })).min(1).max(30),
+  coverImage: z.union([z.string().url().max(1000), z.literal('')]).optional(),
+  status: z.enum(['draft', 'pending', 'published', 'archived']).default('draft'),
+  reviewStatus: z.enum(['draft', 'pending', 'approved', 'rejected']).default('draft'),
+  sourceNotes: z.string().max(5000).optional(),
+});
+
+app.get('/api/admin/editorial-stories', requireAdmin, async (_req, res, next) => {
+  try {
+    const stories = await db.select({
+      id: schema.editorialStories.id,
+      slug: schema.editorialStories.slug,
+      title: schema.editorialStories.title,
+      category: schema.editorialStories.category,
+      excerpt: schema.editorialStories.excerpt,
+      destinationId: schema.editorialStories.destinationId,
+      destinationName: schema.destinations.name,
+      readingMinutes: schema.editorialStories.readingMinutes,
+      sections: schema.editorialStories.sections,
+      sources: schema.editorialStories.sources,
+      coverImage: schema.editorialStories.coverImage,
+      status: schema.editorialStories.status,
+      reviewStatus: schema.editorialStories.reviewStatus,
+      sourceNotes: schema.editorialStories.sourceNotes,
+      updatedAt: schema.editorialStories.updatedAt,
+    }).from(schema.editorialStories)
+      .leftJoin(schema.destinations, eq(schema.destinations.id, schema.editorialStories.destinationId))
+      .orderBy(desc(schema.editorialStories.updatedAt));
+    res.json({ stories });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/editorial-stories', requireAdmin, async (req, res, next) => {
+  try {
+    const data = storyContentSchema.parse(req.body);
+    if (data.destinationId) {
+      const [destination] = await db.select({ id: schema.destinations.id }).from(schema.destinations).where(eq(schema.destinations.id, data.destinationId));
+      if (!destination) return res.status(400).json({ message: 'Điểm đến liên quan không hợp lệ.' });
+    }
+    const [existing] = await db.select({ id: schema.editorialStories.id }).from(schema.editorialStories).where(eq(schema.editorialStories.slug, data.slug));
+    if (existing) return res.status(409).json({ message: 'Đường dẫn câu chuyện đã được sử dụng.' });
+    const [story] = await db.insert(schema.editorialStories).values({
+      ...data,
+      coverImage: data.coverImage || null,
+      reviewedBy: data.reviewStatus === 'approved' ? req.session.userId : null,
+      reviewedAt: data.reviewStatus === 'approved' ? new Date() : null,
+    }).returning();
+    res.status(201).json({ story });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/editorial-stories/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const data = storyContentSchema.partial().parse(req.body);
+    if (data.destinationId) {
+      const [destination] = await db.select({ id: schema.destinations.id }).from(schema.destinations).where(eq(schema.destinations.id, data.destinationId));
+      if (!destination) return res.status(400).json({ message: 'Điểm đến liên quan không hợp lệ.' });
+    }
+    if (data.slug) {
+      const [existing] = await db.select({ id: schema.editorialStories.id }).from(schema.editorialStories)
+        .where(and(eq(schema.editorialStories.slug, data.slug), ne(schema.editorialStories.id, Number(req.params.id))));
+      if (existing) return res.status(409).json({ message: 'Đường dẫn câu chuyện đã được sử dụng.' });
+    }
+    const [story] = await db.update(schema.editorialStories).set({
+      ...data,
+      ...(data.coverImage === '' ? { coverImage: null } : {}),
+      ...(data.reviewStatus === 'approved' ? { reviewedBy: req.session.userId, reviewedAt: new Date() } : {}),
+      updatedAt: new Date(),
+    }).where(eq(schema.editorialStories.id, Number(req.params.id))).returning();
+    if (!story) return res.status(404).json({ message: 'Không tìm thấy câu chuyện.' });
+    res.json({ story });
+  } catch (error) { next(error); }
+});
+
+const hiddenPlaceContentSchema = z.object({
+  slug: z.string().trim().min(2).max(160).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  title: z.string().trim().min(1).max(160),
+  province: z.string().trim().max(100).optional(),
+  destinationId: z.number().int().positive().nullable().optional(),
+  summary: z.string().trim().min(1).max(5000),
+  sourceTitle: z.string().trim().min(1).max(255),
+  sourceUrl: z.string().url().max(1000),
+  coverImage: z.union([z.string().url().max(1000), z.literal('')]).optional(),
+  status: z.enum(['draft', 'pending', 'published', 'archived']).default('draft'),
+  reviewStatus: z.enum(['draft', 'pending', 'approved', 'rejected']).default('draft'),
+  sourceNotes: z.string().max(5000).optional(),
+});
+
+app.get('/api/admin/hidden-places', requireAdmin, async (_req, res, next) => {
+  try {
+    const places = await db.select({
+      id: schema.hiddenPlaces.id,
+      slug: schema.hiddenPlaces.slug,
+      title: schema.hiddenPlaces.title,
+      province: schema.hiddenPlaces.province,
+      destinationId: schema.hiddenPlaces.destinationId,
+      destinationName: schema.destinations.name,
+      summary: schema.hiddenPlaces.summary,
+      sourceTitle: schema.hiddenPlaces.sourceTitle,
+      sourceUrl: schema.hiddenPlaces.sourceUrl,
+      coverImage: schema.hiddenPlaces.coverImage,
+      status: schema.hiddenPlaces.status,
+      reviewStatus: schema.hiddenPlaces.reviewStatus,
+      sourceNotes: schema.hiddenPlaces.sourceNotes,
+      updatedAt: schema.hiddenPlaces.updatedAt,
+    }).from(schema.hiddenPlaces)
+      .leftJoin(schema.destinations, eq(schema.destinations.id, schema.hiddenPlaces.destinationId))
+      .orderBy(desc(schema.hiddenPlaces.updatedAt));
+    res.json({ places });
+  } catch (error) { next(error); }
+});
+
+app.post('/api/admin/hidden-places', requireAdmin, async (req, res, next) => {
+  try {
+    const data = hiddenPlaceContentSchema.parse(req.body);
+    if (data.destinationId) {
+      const [destination] = await db.select({ id: schema.destinations.id }).from(schema.destinations).where(eq(schema.destinations.id, data.destinationId));
+      if (!destination) return res.status(400).json({ message: 'Điểm đến liên quan không hợp lệ.' });
+    }
+    const [existing] = await db.select({ id: schema.hiddenPlaces.id }).from(schema.hiddenPlaces).where(eq(schema.hiddenPlaces.slug, data.slug));
+    if (existing) return res.status(409).json({ message: 'Đường dẫn địa điểm đã được sử dụng.' });
+    const [place] = await db.insert(schema.hiddenPlaces).values({
+      ...data,
+      province: data.province || null,
+      coverImage: data.coverImage || null,
+      reviewedBy: data.reviewStatus === 'approved' ? req.session.userId : null,
+      reviewedAt: data.reviewStatus === 'approved' ? new Date() : null,
+    }).returning();
+    res.status(201).json({ place });
+  } catch (error) { next(error); }
+});
+
+app.put('/api/admin/hidden-places/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const data = hiddenPlaceContentSchema.partial().parse(req.body);
+    if (data.destinationId) {
+      const [destination] = await db.select({ id: schema.destinations.id }).from(schema.destinations).where(eq(schema.destinations.id, data.destinationId));
+      if (!destination) return res.status(400).json({ message: 'Điểm đến liên quan không hợp lệ.' });
+    }
+    if (data.slug) {
+      const [existing] = await db.select({ id: schema.hiddenPlaces.id }).from(schema.hiddenPlaces)
+        .where(and(eq(schema.hiddenPlaces.slug, data.slug), ne(schema.hiddenPlaces.id, Number(req.params.id))));
+      if (existing) return res.status(409).json({ message: 'Đường dẫn địa điểm đã được sử dụng.' });
+    }
+    const [place] = await db.update(schema.hiddenPlaces).set({
+      ...data,
+      ...(data.province === '' ? { province: null } : {}),
+      ...(data.coverImage === '' ? { coverImage: null } : {}),
+      ...(data.reviewStatus === 'approved' ? { reviewedBy: req.session.userId, reviewedAt: new Date() } : {}),
+      updatedAt: new Date(),
+    }).where(eq(schema.hiddenPlaces.id, Number(req.params.id))).returning();
+    if (!place) return res.status(404).json({ message: 'Không tìm thấy địa điểm.' });
+    res.json({ place });
+  } catch (error) { next(error); }
+});
+
+const contentSubmissionSchema = z.object({
+  contentType: z.enum(['destination', 'story', 'hidden_place']),
+  title: z.string().trim().min(3).max(180),
+  province: z.string().trim().max(100).optional(),
+  destinationId: z.number().int().positive().nullable().optional(),
+  category: z.string().trim().max(100).optional(),
+  summary: z.string().trim().min(20).max(3000),
+  details: z.string().trim().max(15000).optional(),
+  sourceTitle: z.string().trim().min(1).max(255),
+  sourceUrl: z.string().url().max(1000).refine((value) => new URL(value).protocol === 'https:', 'Nguồn tham khảo phải dùng HTTPS.'),
+}).superRefine((data, context) => {
+  if (['destination', 'hidden_place'].includes(data.contentType) && !data.province) {
+    context.addIssue({ code: 'custom', path: ['province'], message: 'Vui lòng nhập tỉnh/thành.' });
+  }
+  if (data.contentType === 'story' && !data.category) {
+    context.addIssue({ code: 'custom', path: ['category'], message: 'Vui lòng nhập chủ đề câu chuyện.' });
+  }
+});
+
+app.post('/api/content-submissions', requireAuth, contentSubmissionLimit, async (req, res, next) => {
+  try {
+    const data = contentSubmissionSchema.parse(req.body);
+    if (data.destinationId) {
+      const [destination] = await db.select({ id: schema.destinations.id }).from(schema.destinations)
+        .where(and(eq(schema.destinations.id, data.destinationId), eq(schema.destinations.status, 'published')));
+      if (!destination) return res.status(400).json({ message: 'Điểm đến liên quan không hợp lệ.' });
+    }
+    const [submission] = await db.insert(schema.contentSubmissions).values({
+      ...data,
+      contributorId: req.session.userId,
+      status: 'pending',
+    }).returning({ id: schema.contentSubmissions.id, status: schema.contentSubmissions.status });
+    res.status(201).json({ submission, message: 'Đề xuất đã được gửi để đội ngũ biên tập xem xét.' });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/users/me/content-submissions', requireAuth, async (req, res, next) => {
+  try {
+    const submissions = await db.select({
+      id: schema.contentSubmissions.id,
+      contentType: schema.contentSubmissions.contentType,
+      title: schema.contentSubmissions.title,
+      status: schema.contentSubmissions.status,
+      reviewerNote: schema.contentSubmissions.reviewerNote,
+      createdAt: schema.contentSubmissions.createdAt,
+    }).from(schema.contentSubmissions)
+      .where(eq(schema.contentSubmissions.contributorId, req.session.userId))
+      .orderBy(desc(schema.contentSubmissions.createdAt))
+      .limit(50);
+    res.json({ submissions });
+  } catch (error) { next(error); }
+});
+
+app.get('/api/admin/content-submissions', requireContentModerator, async (_req, res, next) => {
+  try {
+    const submissions = await db.select({
+      id: schema.contentSubmissions.id,
+      contentType: schema.contentSubmissions.contentType,
+      title: schema.contentSubmissions.title,
+      province: schema.contentSubmissions.province,
+      destinationId: schema.contentSubmissions.destinationId,
+      destinationName: schema.destinations.name,
+      category: schema.contentSubmissions.category,
+      summary: schema.contentSubmissions.summary,
+      details: schema.contentSubmissions.details,
+      sourceTitle: schema.contentSubmissions.sourceTitle,
+      sourceUrl: schema.contentSubmissions.sourceUrl,
+      status: schema.contentSubmissions.status,
+      reviewerNote: schema.contentSubmissions.reviewerNote,
+      linkedContentType: schema.contentSubmissions.linkedContentType,
+      linkedContentId: schema.contentSubmissions.linkedContentId,
+      createdAt: schema.contentSubmissions.createdAt,
+      contributorName: schema.users.displayName,
+    }).from(schema.contentSubmissions)
+      .innerJoin(schema.users, eq(schema.users.id, schema.contentSubmissions.contributorId))
+      .leftJoin(schema.destinations, eq(schema.destinations.id, schema.contentSubmissions.destinationId))
+      .orderBy(desc(schema.contentSubmissions.createdAt))
+      .limit(100);
+    res.json({ submissions });
+  } catch (error) { next(error); }
+});
+
+app.patch('/api/admin/content-submissions/:id', requireContentModerator, async (req, res, next) => {
+  try {
+    const data = z.object({
+      status: z.enum(['accepted', 'rejected']),
+      reviewerNote: z.string().trim().max(2000).optional(),
+    }).parse(req.body);
+    const submissionId = Number(req.params.id);
+    const submission = await db.transaction(async (transaction) => {
+      const [current] = await transaction.select().from(schema.contentSubmissions)
+        .where(and(eq(schema.contentSubmissions.id, submissionId), eq(schema.contentSubmissions.status, 'pending')));
+      if (!current) return null;
+      let linkedContentType = null;
+      let linkedContentId = null;
+      if (data.status === 'accepted') {
+        const baseSlug = slugify(current.title) || `de-xuat-${current.id}`;
+        if (current.contentType === 'destination') {
+          linkedContentType = 'destination';
+          const contentSlug = await uniqueContentSlug(transaction, schema.destinations, baseSlug, 100);
+          const [draft] = await transaction.insert(schema.destinations).values({
+            slug: contentSlug,
+            name: current.title,
+            province: current.province,
+            shortDescription: current.summary.slice(0, 1000),
+            description: current.details || current.summary,
+            status: 'draft',
+            reviewStatus: 'draft',
+            sourceNotes: `${current.sourceTitle || ''} ${current.sourceUrl || ''}`.trim(),
+          }).returning({ id: schema.destinations.id });
+          linkedContentId = draft.id;
+        } else if (current.contentType === 'story') {
+          linkedContentType = 'story';
+          const contentSlug = await uniqueContentSlug(transaction, schema.editorialStories, baseSlug, 160);
+          const [draft] = await transaction.insert(schema.editorialStories).values({
+            slug: contentSlug,
+            title: current.title,
+            category: current.category || 'Văn hóa & hành trình',
+            excerpt: current.summary,
+            destinationId: current.destinationId,
+            sections: [{
+              heading: current.title,
+              paragraphs: (current.details || current.summary).split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean),
+            }],
+            sources: [{ title: current.sourceTitle || 'Nguồn do cộng đồng đề xuất', url: current.sourceUrl }],
+            status: 'draft',
+            reviewStatus: 'draft',
+          }).returning({ id: schema.editorialStories.id });
+          linkedContentId = draft.id;
+        } else {
+          linkedContentType = 'hidden_place';
+          const contentSlug = await uniqueContentSlug(transaction, schema.hiddenPlaces, baseSlug, 160);
+          const [draft] = await transaction.insert(schema.hiddenPlaces).values({
+            slug: contentSlug,
+            title: current.title,
+            province: current.province,
+            destinationId: current.destinationId,
+            summary: current.summary,
+            sourceTitle: current.sourceTitle || 'Nguồn do cộng đồng đề xuất',
+            sourceUrl: current.sourceUrl,
+            status: 'draft',
+            reviewStatus: 'draft',
+          }).returning({ id: schema.hiddenPlaces.id });
+          linkedContentId = draft.id;
+        }
+      }
+      const [updated] = await transaction.update(schema.contentSubmissions).set({
+        status: data.status,
+        reviewerId: req.session.userId,
+        reviewerNote: data.reviewerNote || null,
+        linkedContentType,
+        linkedContentId,
+        reviewedAt: new Date(),
+        updatedAt: new Date(),
+      }).where(eq(schema.contentSubmissions.id, current.id)).returning();
+      return updated;
+    });
+    if (!submission) return res.status(409).json({ message: 'Đề xuất không còn ở trạng thái chờ duyệt.' });
+    res.json({ submission });
   } catch (error) { next(error); }
 });
 
@@ -361,22 +875,58 @@ app.get('/api/destinations', async (req, res, next) => {
     const budget = String(req.query.budget || '').trim();
     const province = String(req.query.province || '').trim();
     const duration = String(req.query.duration || '').trim();
+    const mood = String(req.query.mood || '').trim();
+    const paged = req.query.page !== undefined || req.query.limit !== undefined;
+    const pagination = z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      limit: z.coerce.number().int().min(1).max(48).default(12),
+    }).parse(req.query);
     const conditions = [and(eq(schema.destinations.status, 'published'), eq(schema.destinations.reviewStatus, 'approved'))];
     if (search) conditions.push(or(ilike(schema.destinations.name, `%${search}%`), ilike(schema.destinations.province, `%${search}%`)));
     if (budget) conditions.push(eq(schema.destinations.budget, budget));
     if (province) conditions.push(eq(schema.destinations.province, province));
     if (duration) conditions.push(eq(schema.destinations.duration, duration));
+    if (mood) conditions.push(sql`exists (
+      select 1 from destination_moods dm
+      inner join moods m on m.id = dm.mood_id
+      where dm.destination_id = ${schema.destinations.id} and m.slug = ${mood}
+    )`);
+    const where = and(...conditions);
+    const [{ total }] = paged
+      ? await db.select({ total: count() }).from(schema.destinations).where(where)
+      : [{ total: null }];
     let query = db.select().from(schema.destinations);
-    if (conditions.length) query = query.where(and(...conditions));
-    const destinations = await query.orderBy(schema.destinations.id);
+    query = query.where(where).orderBy(schema.destinations.id);
+    if (paged) query = query.limit(pagination.limit).offset((pagination.page - 1) * pagination.limit);
+    const destinations = await query;
     const destinationIds = destinations.map((d) => d.id);
     const moodRows = destinationIds.length ? await db.select({
       destinationId: schema.destinationMoods.destinationId,
       slug: schema.moods.slug,
       name: schema.moods.name,
     }).from(schema.destinationMoods).innerJoin(schema.moods, eq(schema.destinationMoods.moodId, schema.moods.id)).where(inArray(schema.destinationMoods.destinationId, destinationIds)) : [];
-    res.json({ destinations: destinations.map((d) => ({ ...d, moods: moodRows.filter((m) => m.destinationId === d.id).map(({ slug, name }) => ({ slug, name })) })) });
+    res.json({
+      destinations: destinations.map((d) => ({ ...d, moods: moodRows.filter((m) => m.destinationId === d.id).map(({ slug, name }) => ({ slug, name })) })),
+      ...(paged ? { pagination: { ...pagination, total } } : {}),
+    });
   } catch (e) { next(e); }
+});
+
+app.get('/api/destination-filters', async (_req, res, next) => {
+  try {
+    const [provinces, durations] = await Promise.all([
+      db.selectDistinct({ value: schema.destinations.province }).from(schema.destinations)
+        .where(and(eq(schema.destinations.status, 'published'), eq(schema.destinations.reviewStatus, 'approved')))
+        .orderBy(schema.destinations.province),
+      db.selectDistinct({ value: schema.destinations.duration }).from(schema.destinations)
+        .where(and(eq(schema.destinations.status, 'published'), eq(schema.destinations.reviewStatus, 'approved')))
+        .orderBy(schema.destinations.duration),
+    ]);
+    res.json({
+      provinces: provinces.map(({ value }) => value).filter(Boolean),
+      durations: durations.map(({ value }) => value).filter(Boolean),
+    });
+  } catch (error) { next(error); }
 });
 
 app.get('/api/destinations/:slug', async (req, res, next) => {

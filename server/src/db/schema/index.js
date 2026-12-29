@@ -49,6 +49,83 @@ export const destinations = pgTable('destinations', {
   destinationReviewCheck: check('destinations_review_status_check', sql`${table.reviewStatus} in ('draft', 'pending', 'approved', 'rejected')`),
 }));
 
+export const editorialStories = pgTable('editorial_stories', {
+  id: serial('id').primaryKey(),
+  slug: varchar('slug', { length: 160 }).notNull(),
+  title: varchar('title', { length: 180 }).notNull(),
+  category: varchar('category', { length: 100 }).notNull(),
+  excerpt: text('excerpt').notNull(),
+  destinationId: integer('destination_id').references(() => destinations.id, { onDelete: 'set null' }),
+  readingMinutes: integer('reading_minutes').default(3).notNull(),
+  sections: jsonb('sections').default(sql`'[]'::jsonb`).notNull(),
+  sources: jsonb('sources').default(sql`'[]'::jsonb`).notNull(),
+  coverImage: text('cover_image'),
+  status: varchar('status', { length: 20 }).default('draft').notNull(),
+  reviewStatus: varchar('review_status', { length: 20 }).default('draft').notNull(),
+  sourceNotes: text('source_notes'),
+  reviewedBy: integer('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  slugUnique: uniqueIndex('editorial_stories_slug_unique').on(table.slug),
+  destinationIndex: index('editorial_stories_destination_index').on(table.destinationId, table.status, table.reviewStatus),
+  statusCheck: check('editorial_stories_status_check', sql`${table.status} in ('draft', 'pending', 'published', 'archived')`),
+  reviewStatusCheck: check('editorial_stories_review_status_check', sql`${table.reviewStatus} in ('draft', 'pending', 'approved', 'rejected')`),
+}));
+
+export const hiddenPlaces = pgTable('hidden_places', {
+  id: serial('id').primaryKey(),
+  slug: varchar('slug', { length: 160 }).notNull(),
+  title: varchar('title', { length: 160 }).notNull(),
+  province: varchar('province', { length: 100 }),
+  destinationId: integer('destination_id').references(() => destinations.id, { onDelete: 'set null' }),
+  summary: text('summary').notNull(),
+  sourceTitle: varchar('source_title', { length: 255 }).notNull(),
+  sourceUrl: text('source_url').notNull(),
+  coverImage: text('cover_image'),
+  status: varchar('status', { length: 20 }).default('draft').notNull(),
+  reviewStatus: varchar('review_status', { length: 20 }).default('draft').notNull(),
+  sourceNotes: text('source_notes'),
+  reviewedBy: integer('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  slugUnique: uniqueIndex('hidden_places_slug_unique').on(table.slug),
+  destinationIndex: index('hidden_places_destination_index').on(table.destinationId, table.status, table.reviewStatus),
+  statusCheck: check('hidden_places_status_check', sql`${table.status} in ('draft', 'pending', 'published', 'archived')`),
+  reviewStatusCheck: check('hidden_places_review_status_check', sql`${table.reviewStatus} in ('draft', 'pending', 'approved', 'rejected')`),
+}));
+
+export const contentSubmissions = pgTable('content_submissions', {
+  id: serial('id').primaryKey(),
+  contributorId: integer('contributor_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  contentType: varchar('content_type', { length: 30 }).notNull(),
+  title: varchar('title', { length: 180 }).notNull(),
+  province: varchar('province', { length: 100 }),
+  destinationId: integer('destination_id').references(() => destinations.id, { onDelete: 'set null' }),
+  category: varchar('category', { length: 100 }),
+  summary: text('summary').notNull(),
+  details: text('details'),
+  sourceTitle: varchar('source_title', { length: 255 }),
+  sourceUrl: text('source_url'),
+  status: varchar('status', { length: 20 }).default('pending').notNull(),
+  reviewerId: integer('reviewer_id').references(() => users.id, { onDelete: 'set null' }),
+  reviewerNote: text('reviewer_note'),
+  linkedContentType: varchar('linked_content_type', { length: 30 }),
+  linkedContentId: integer('linked_content_id'),
+  reviewedAt: timestamp('reviewed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => ({
+  contributorIndex: index('content_submissions_contributor_index').on(table.contributorId, table.createdAt),
+  reviewIndex: index('content_submissions_review_index').on(table.status, table.createdAt),
+  contentTypeCheck: check('content_submissions_type_check', sql`${table.contentType} in ('destination', 'story', 'hidden_place')`),
+  statusCheck: check('content_submissions_status_check', sql`${table.status} in ('pending', 'accepted', 'rejected')`),
+  linkedTypeCheck: check('content_submissions_linked_type_check', sql`${table.linkedContentType} is null or ${table.linkedContentType} in ('destination', 'story', 'hidden_place')`),
+}));
+
 export const authTokens = pgTable('auth_tokens', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

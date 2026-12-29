@@ -57,6 +57,20 @@
       "when": 1798340638437,
       "tag": "0007_spooky_barracuda",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798555444146,
+      "tag": "0008_lazy_moon_knight",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798555564963,
+      "tag": "0009_secret_chameleon",
+      "breakpoints": true
     }
   ]
 }

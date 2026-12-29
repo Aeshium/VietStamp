@@ -10,8 +10,9 @@ VietStamp là nhật ký khám phá du lịch Việt Nam theo tâm trạng. Ngư
 - Cỡ chữ nội dung và điều khiển được tăng để dễ đọc hơn.
 - Xem trang chi tiết: mô tả, thời điểm tham quan, thời gian gợi ý, ngân sách, địa điểm nổi bật và món ăn địa phương.
 - Xem tọa độ/bản đồ OpenStreetMap, phương tiện di chuyển và tính khoảng cách đường chim bay từ vị trí hiện tại.
-- Đọc Stories & Culture và các câu chuyện về hành trình, âm nhạc, văn hóa và con người.
-- Khám phá Hidden Vietnam theo chủ đề và địa danh ít phổ biến.
+- Đọc Stories & Culture và Hidden Vietnam; nội dung lấy từ PostgreSQL, hỗ trợ phân trang và liên kết điểm đến.
+- Quản trị viên tạo, chỉnh sửa, lưu nháp, duyệt và xuất bản điểm đến, Stories và Hidden Vietnam.
+- Thành viên gửi đề xuất nội dung, theo dõi trạng thái; moderator xét duyệt và nội dung được chấp nhận chuyển thành bản nháp để quản trị viên biên tập trước khi xuất bản.
 - Theo dõi cộng đồng và lưu nội dung/địa điểm vào thư viện cá nhân.
 - Tải ảnh và quản lý nội dung upload khi backend/storage được cấu hình.
 - Đăng ký, đăng nhập, đăng xuất, xác minh email và cập nhật hồ sơ.
@@ -24,7 +25,8 @@ VietStamp là nhật ký khám phá du lịch Việt Nam theo tâm trạng. Ngư
 - Theo dõi lịch sử quiz, huy hiệu và số liệu trong hộ chiếu cá nhân.
 - Tạo, xem, sửa và xóa hành trình mẫu theo điểm đến, số ngày và nhịp điệu.
 - Chia sẻ hành trình bằng liên kết công khai, thu hồi liên kết và xuất trang hành trình qua chế độ in/PDF.
-- Khung quản trị nội dung điểm đến và quiz với trạng thái nháp, chờ duyệt, xuất bản, lưu trữ và xét duyệt.
+- Quản trị nội dung điểm đến, Stories và Hidden Vietnam; nội dung có trạng thái nháp/xuất bản và trạng thái duyệt riêng.
+- Phân trang phía server cho điểm đến, Stories và Hidden Vietnam; bộ lọc điểm đến lấy lựa chọn từ dữ liệu đã xuất bản.
 
 ## Hướng dẫn sử dụng
 
@@ -82,11 +84,13 @@ Email xác minh và khôi phục mật khẩu được gửi qua Resend bằng a
 
 Tài khoản có role `admin` có thêm menu **Quản trị nội dung**.
 
-1. Chọn điểm đến cần biên tập.
-2. Cập nhật mô tả, tọa độ, thời lượng, ngân sách, nguồn và phương tiện di chuyển.
-3. Chọn trạng thái xuất bản và trạng thái duyệt.
+1. Chọn mục Điểm đến, Stories hoặc Hidden Vietnam để tạo nội dung hoặc mở nội dung cần biên tập.
+2. Bổ sung mô tả, nội dung, liên kết điểm đến, ảnh bìa và nguồn tham khảo phù hợp với loại nội dung.
+3. Lưu nháp trong khi biên tập; chỉ đặt trạng thái xuất bản sau khi nội dung đã được kiểm chứng.
 4. Chỉ nội dung có `status=published` và `reviewStatus=approved` được API công khai trả về.
-5. Thành viên nhóm nhập dữ liệu sau sẽ được xét duyệt trước khi xuất bản.
+5. Thành viên gửi đề xuất tại trang đóng góp; moderator chấp nhận/từ chối. Đề xuất được chấp nhận tạo bản nháp để admin biên tập và xuất bản riêng.
+
+Các Stories và Hidden Vietnam mẫu hiện được chuyển từ dữ liệu tĩnh sang PostgreSQL qua migration `0009_secret_chameleon.sql`. Bản GitHub Pages tiếp tục dùng dữ liệu demo tĩnh và không có CMS, đăng nhập hay gửi đề xuất.
 
 ## Bản trang tĩnh và bản đầy đủ
 
@@ -99,12 +103,12 @@ Tài khoản có role `admin` có thêm menu **Quản trị nội dung**.
 | Hồ sơ, yêu thích, quiz và dấu mộc             | Không                 | Có                                              |
 | Lịch sử quiz và huy hiệu                      | Không                 | Có                                              |
 | Tạo/sửa/xóa hành trình                        | Không                 | Có                                              |
-| Stories, Hidden Vietnam và cộng đồng          | Có nội dung công khai | Có đầy đủ luồng backend                         |
+| Stories, Hidden Vietnam và cộng đồng          | Có nội dung công khai | Có phân trang, đóng góp và luồng duyệt nội dung |
 | Xác minh email và khôi phục mật khẩu          | Không                 | Có; gửi qua Resend khi cấu hình biến môi trường |
 | Phiên đăng nhập và xóa tài khoản              | Không                 | Có                                              |
 | Chia sẻ/thu hồi hành trình và in/PDF          | Không                 | Có                                              |
 | Bản đồ, khoảng cách và phương tiện di chuyển  | Không                 | Có khung dữ liệu và UI                          |
-| Quản trị/duyệt nội dung điểm đến/quiz         | Không                 | Có cho tài khoản admin                          |
+| Quản trị điểm đến, Stories, Hidden Vietnam    | Không                 | Có cho admin; moderator duyệt đề xuất           |
 
 Bản GitHub Pages là bản xem trước giao diện và dữ liệu demo, không lưu tài khoản hay hành trình. Chạy frontend cùng backend để sử dụng đầy đủ tính năng.
 
@@ -181,8 +185,10 @@ Các migration mới nhất:
 
 - `0006_sparkling_sheva_callister.sql`: xác minh email, token xác thực/đặt lại mật khẩu, trạng thái duyệt điểm đến và quiz.
 - `0007_spooky_barracuda.sql`: chia sẻ hành trình, tọa độ/bản đồ và phương tiện di chuyển.
+- `0008_lazy_moon_knight.sql`: bảng Stories, Hidden Vietnam và đề xuất nội dung cộng đồng.
+- `0009_secret_chameleon.sql`: backfill nội dung Stories/Hidden Vietnam hiện có sang PostgreSQL.
 
-Đã áp dụng `0006` và `0007` vào database Production đang cấu hình; không chạy seed khi migration mới.
+Đã áp dụng `0006`–`0009` vào Supabase Production đang cấu hình. `0008` và `0009` được chạy theo yêu cầu; đã xác minh đủ 10 migration và backfill 4 Stories cùng 4 Hidden Vietnam. Không chạy seed khi migration mới.
 
 ## Kiểm tra
 
@@ -227,7 +233,7 @@ Luồng khung chính đã hoạt động trên môi trường local. Dữ liệu
 - Hoàn thiện tạo migration/session account/admin cho bản deploy production.
 - Xác minh vị trí thực tế qua API bản đồ khi provider được chọn.
 - Thêm liên kết đặt dịch vụ hoặc đối tác khi dữ liệu hợp lệ.
-- Mở rộng bộ lọc/tìm kiếm lưu trạng thái và phân trang.
+- Bổ sung nội dung biên tập đã được xác minh cho điểm đến, món ăn và quiz; kiểm tra nguồn trước khi xuất bản.
 - Mở rộng Playwright cho đăng ký, đăng nhập, quiz, yêu thích, hành trình, tài khoản và admin.
 - Kiểm tra đa trình duyệt ngoài Chromium và hoàn thiện audit CORS/session/rate limit production.
 

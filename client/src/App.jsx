@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, ChevronDown, Compass, FileText, Flag, Heart, Leaf, LogOut, MapPin, Menu, NotebookPen, Search, Send, Sparkles, Stamp, UserRound, X } from 'lucide-react';
 import { api } from './services/api.js';
@@ -32,6 +32,74 @@ function Image({ src, alt, className = '', ...props }) {
   const imageSrc = src?.startsWith('/images/') ? `${import.meta.env.BASE_URL}${src.slice(1)}` : src;
   const fallbackSrc = photoFallback;
   return <img className={className} src={imageSrc || fallbackSrc} alt={alt} loading="lazy" onError={(e) => { if (e.currentTarget.dataset.fallback) { e.currentTarget.style.visibility = 'hidden'; return; } e.currentTarget.dataset.fallback = 'true'; e.currentTarget.src = fallbackSrc; }} {...props} />;
+}
+
+function StyledSelect({ value, options, onChange, label, icon: Icon }) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const triggerRef = useRef(null);
+  const optionRefs = useRef([]);
+  const selected = options.find((option) => option.value === value) || options[0];
+
+  function choose(option) {
+    onChange(option.value);
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+  function openAt(index = Math.max(0, options.findIndex((option) => option.value === value))) {
+    setActiveIndex(index);
+    setOpen(true);
+    requestAnimationFrame(() => optionRefs.current[index]?.focus());
+  }
+  function handleTriggerKeyDown(event) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      openAt(Math.max(0, options.findIndex((option) => option.value === value)));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!open) setOpen(true);
+    } else if (event.key === 'Escape') {
+      setOpen(false);
+    }
+  }
+  function handleOptionKeyDown(event, index) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = (index + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length;
+      setActiveIndex(next);
+      optionRefs.current[next]?.focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : options.length - 1;
+      setActiveIndex(next);
+      optionRefs.current[next]?.focus();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      choose(options[index]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
+  }
+
+  return <div className={`styled-select ${open ? 'is-open' : ''}`}
+    onMouseEnter={() => { if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) setOpen(true); }}
+    onMouseLeave={() => { if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) setOpen(false); }}
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+    <button ref={triggerRef} type="button" className="styled-select-trigger" aria-label={label}
+      aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(true)} onKeyDown={handleTriggerKeyDown}>
+      {Icon && <Icon size={16} aria-hidden="true" />}
+      <span>{selected?.label || label}</span><ChevronDown size={15} aria-hidden="true" />
+    </button>
+    {open && <div className="styled-select-options" role="listbox" aria-label={label}>
+      {options.map((option, index) => <div key={option.value} id={`${label.replace(/\s+/g, '-')}-option-${index}`}
+        ref={(element) => { optionRefs.current[index] = element; }} role="option" tabIndex={index === activeIndex ? 0 : -1}
+        aria-selected={option.value === value} className={option.value === value ? 'is-selected' : ''}
+        onFocus={() => setActiveIndex(index)} onClick={() => choose(option)}
+        onKeyDown={(event) => handleOptionKeyDown(event, index)}>{option.label}</div>)}
+    </div>}
+  </div>;
 }
 
 function Header() {
@@ -70,6 +138,7 @@ function Header() {
         <div className="nav-dropdown" id="nav-community">
           <Link to="/community" onClick={closeNavigation}>Bảng tin cộng đồng</Link>
           {user && !STATIC_DEMO && <Link to="/community/new" onClick={closeNavigation}>Viết bài</Link>}
+          {user && !STATIC_DEMO && <Link to="/contribute/content" onClick={closeNavigation}>Đề xuất nội dung</Link>}
         </div>
       </div>
       {!STATIC_DEMO && user && <div className={`nav-menu ${activeMenu === 'personal' ? 'is-open' : ''}`} onMouseEnter={() => hoverMenu('personal')} onMouseLeave={() => setActiveMenu('')}>
@@ -86,6 +155,7 @@ function Header() {
         <button type="button" className="nav-menu-trigger" aria-expanded={activeMenu === 'admin'} aria-controls="nav-admin" onClick={() => activateMenu('admin')}>Quản trị <ChevronDown size={14} /></button>
         <div className="nav-dropdown" id="nav-admin">
           <Link to="/moderation" onClick={closeNavigation}>Duyệt bài</Link>
+          <Link to="/moderation/content-submissions" onClick={closeNavigation}>Duyệt đề xuất nội dung</Link>
           {user.role === 'admin' && <Link to="/admin/content" onClick={closeNavigation}>Quản trị nội dung</Link>}
         </div>
       </div>}
@@ -120,7 +190,9 @@ function DestinationCard({ destination, index = 0, favoriteIds = [], onFavorite 
 }
 
 function EditorialCard({ story, index = 0 }) {
-  const destination = demoDestinations.find((item) => item.slug === story.destinationSlug);
+  const destination = story.destinationName
+    ? { name: story.destinationName }
+    : demoDestinations.find((item) => item.slug === story.destinationSlug);
   return <article className="editorial-card">
     <div className="editorial-card-meta"><span>{String(index + 1).padStart(2, '0')}</span><span>{story.category}</span></div>
     <h3><Link to={`/stories/${story.slug}`}>{story.title}</Link></h3>
@@ -136,6 +208,7 @@ function CommunityPostCard({ post, onLike, onBookmark }) {
 
 function HomePage() {
   const [destinations, setDestinations] = useState([]);
+  const [stories, setStories] = useState(STATIC_DEMO ? editorialStories : []);
   const [favoriteIds, setFavoriteIds] = useState([]);
   const [error, setError] = useState('');
   const { user } = useAuth();
@@ -145,6 +218,10 @@ function HomePage() {
       return;
     }
     api('/destinations').then(({ destinations: rows }) => { setDestinations(rows); setError(''); }).catch((e) => setError(e.message));
+  }, []);
+  useEffect(() => {
+    if (STATIC_DEMO) return;
+    api('/stories').then(({ stories: rows }) => setStories(rows)).catch((e) => setError(e.message));
   }, []);
   useEffect(() => { if (!STATIC_DEMO && user) api('/users/me/favorites').then(({ favorites }) => setFavoriteIds(favorites.map((f) => f.destinationId))).catch((e) => setError(e.message)); }, [user]);
   async function toggleFavorite(destination) {
@@ -163,13 +240,13 @@ function HomePage() {
     <section className="hero wrap">
       <div className="hero-copy"><p className="eyebrow"><span className="eyebrow-line" /> MỘT VIỆT NAM, NHIỀU CẢM XÚC</p><h1>Đi để hiểu,<br /><em>hiểu để yêu.</em></h1><p className="hero-intro">Có những nơi chốn chỉ cần đặt chân đến, bạn sẽ biết mình thuộc về đâu. Hãy chọn một cảm xúc, VietStamp sẽ dẫn lối.</p>
         <div className="hero-actions"><Link className="button" to="/destinations">Tìm nơi mình thuộc về <ArrowRight size={17} /></Link><Link className="quiet-link" to="/passport"><Stamp size={17} /> Khám phá hộ chiếu số</Link></div>
-        <div className="hero-note"><span className="note-star">✳</span><span>8 điểm đến<br /><b>đang chờ bạn</b></span><span className="note-sep" /><span>4 tâm trạng<br /><b>để bắt đầu</b></span></div>
+        <div className="hero-note"><span className="note-star">✳</span><span>{destinations.length || 8} điểm đến<br /><b>đang chờ bạn</b></span><span className="note-sep" /><span>4 tâm trạng<br /><b>để bắt đầu</b></span></div>
       </div>
       <div className="hero-visual"><div className="hero-photo"><Image src="https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=1400&q=85" alt="Ruộng bậc thang miền núi Việt Nam" /><div className="photo-caption"><span>01 — HÀ GIANG</span><span>VẺ ĐẸP TRÊN NHỮNG CUNG ĐƯỜNG</span></div></div><div className="hero-stamp"><span>VIỆT NAM</span><strong>VN</strong><small>20° 15' N · 105° 58' E</small></div><div className="hero-side-note">MADE FOR THE<br />WAY YOU FEEL <ArrowDown size={15} /></div></div>
     </section>
     <section className="mood-section section-pad"><div className="wrap"><div className="section-heading"><div><p className="eyebrow">01 / TÂM TRẠNG CỦA BẠN</p><h2>Hôm nay, bạn muốn<br /><em>đi theo cách nào?</em></h2></div><Link className="text-link" to="/destinations">Tất cả điểm đến <ArrowUpRight size={15} /></Link></div><div className="mood-grid">{moods.map((mood, i) => <Link to={`/destinations?mood=${mood.slug}`} className={`mood-card mood-${i}`} key={mood.slug}><span className="mood-icon">{mood.icon}</span><span className="mood-en">{mood.en}</span><h3>{mood.name}</h3><p>{mood.copy}</p><ArrowUpRight className="mood-arrow" size={18} /></Link>)}</div></div></section>
-    <section className="featured-section section-pad"><div className="wrap"><div className="section-heading"><div><p className="eyebrow">02 / NHỮNG ĐIỂM DỪNG ĐẦU TIÊN</p><h2>Việt Nam, qua<br /><em>những điều thân quen.</em></h2></div><Link className="text-link" to="/destinations">Xem tất cả 8 điểm đến <ArrowUpRight size={15} /></Link></div>{error && <p className="form-error" role="alert">{error}</p>}<div className="destination-grid">{destinations.slice(0, 4).map((destination, i) => <DestinationCard key={destination.id} destination={destination} index={i} favoriteIds={favoriteIds} onFavorite={toggleFavorite} />)}</div></div></section>
-    <section className="editorial-preview section-pad"><div className="wrap"><div className="section-heading"><div><p className="eyebrow">03 / CHUYỆN & VĂN HÓA</p><h2>Đọc một miền đất<br /><em>qua những câu chuyện.</em></h2></div><Link className="text-link" to="/stories">Tất cả câu chuyện <ArrowUpRight size={15} /></Link></div><div className="editorial-grid">{editorialStories.slice(0, 3).map((story, i) => <EditorialCard key={story.slug} story={story} index={i} />)}</div><div className="hidden-teaser"><div><p className="eyebrow">RẼ KHỎI LỐI QUEN</p><h3>Thử tìm một Việt Nam <em>ít người biết.</em></h3></div><Link className="button button-outline" to="/hidden-vietnam">Khám phá những góc lặng <ArrowRight size={16} /></Link></div></div></section>
+    <section className="featured-section section-pad"><div className="wrap"><div className="section-heading"><div><p className="eyebrow">02 / NHỮNG ĐIỂM DỪNG ĐẦU TIÊN</p><h2>Việt Nam, qua<br /><em>những điều thân quen.</em></h2></div><Link className="text-link" to="/destinations">Xem tất cả {destinations.length || 8} điểm đến <ArrowUpRight size={15} /></Link></div>{error && <p className="form-error" role="alert">{error}</p>}<div className="destination-grid">{destinations.slice(0, 4).map((destination, i) => <DestinationCard key={destination.id} destination={destination} index={i} favoriteIds={favoriteIds} onFavorite={toggleFavorite} />)}</div></div></section>
+    <section className="editorial-preview section-pad"><div className="wrap"><div className="section-heading"><div><p className="eyebrow">03 / CHUYỆN & VĂN HÓA</p><h2>Đọc một miền đất<br /><em>qua những câu chuyện.</em></h2></div><Link className="text-link" to="/stories">Tất cả câu chuyện <ArrowUpRight size={15} /></Link></div><div className="editorial-grid">{stories.slice(0, 3).map((story, i) => <EditorialCard key={story.slug} story={story} index={i} />)}</div><div className="hidden-teaser"><div><p className="eyebrow">RẼ KHỎI LỐI QUEN</p><h3>Thử tìm một Việt Nam <em>ít người biết.</em></h3></div><Link className="button button-outline" to="/hidden-vietnam">Khám phá những góc lặng <ArrowRight size={16} /></Link></div></div></section>
     <section className="passport-promo"><div className="promo-inner wrap"><div className="passport-illustration"><div className="passport-cover"><span>THE SOCIALIST REPUBLIC OF VIETNAM</span><div className="passport-emblem">✳</div><strong>HỘ CHIẾU<br />DU LỊCH</strong><span>PASSPORT · VIETNAM</span></div><span className="floating-stamp stamp-one">✳<small>HÀ NỘI</small></span><span className="floating-stamp stamp-two">⌂<small>HỘI AN</small></span></div><div className="promo-copy"><p className="eyebrow">04 / NHẬT KÝ CỦA RIÊNG BẠN</p><h2>Mỗi dấu mộc,<br /><em>một câu chuyện.</em></h2><p>Trả lời một vài câu hỏi nhỏ, mang về dấu mộc của riêng mình. Gom góp những cuộc gặp gỡ với Việt Nam trong cuốn hộ chiếu số.</p><Link className="button button-light" to={user ? '/passport' : '/register'}>Mở hộ chiếu của bạn <ArrowRight size={17} /></Link></div></div></section>
     <section className="how-section section-pad"><div className="wrap"><div className="section-heading"><div><p className="eyebrow">05 / BẮT ĐẦU THẬT DỄ</p><h2>Một hành trình nhỏ,<br /><em>ba bước thôi.</em></h2></div></div><div className="steps">{[['01','Chọn cảm xúc','Bạn muốn nghỉ ngơi, phiêu lưu, tìm về ký ức hay ngắm cảnh?'],['02','Khám phá một miền','Đọc câu chuyện, tìm hiểu văn hoá và những điều thú vị ở nơi ấy.'],['03','Giữ lại dấu mộc','Trả lời quiz, sưu tập dấu mộc và viết tiếp cuốn hộ chiếu của riêng mình.']].map(([no,title,copy]) => <div className="step" key={no}><span>{no}</span><h3>{title}</h3><p>{copy}</p></div>)}</div></div></section>
     <section className="closing-cta"><p className="eyebrow">VẪN CÒN NHIỀU ĐIỀU ĐANG ĐỢI</p><h2>Việt Nam đẹp nhất<br /><em>khi bạn thật sự hiện diện.</em></h2><Link className="button" to="/destinations">Chọn điểm đến đầu tiên <ArrowRight size={17} /></Link></section>
@@ -178,8 +255,11 @@ function HomePage() {
 
 function DestinationsPage() {
   const [destinations, setDestinations] = useState([]);
+  const [filterOptions, setFilterOptions] = useState({ provinces: [], durations: [] });
+  const [pagination, setPagination] = useState({ page: 1, limit: 12, total: 0 });
   const [favoriteIds, setFavoriteIds] = useState([]);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const search = searchParams.get('search') || '';
@@ -187,20 +267,60 @@ function DestinationsPage() {
   const budget = searchParams.get('budget') || '';
   const province = searchParams.get('province') || '';
   const duration = searchParams.get('duration') || '';
+  const page = Number(searchParams.get('page') || 1);
   const [searchText, setSearchText] = useState(search);
   useEffect(() => {
     if (STATIC_DEMO) {
       setDestinations(demoDestinations);
+      setFilterOptions({
+        provinces: [...new Set(demoDestinations.map((item) => item.province).filter(Boolean))].sort(),
+        durations: [...new Set(demoDestinations.map((item) => item.duration).filter(Boolean))].sort(),
+      });
+      setPagination({ page: 1, limit: 12, total: demoDestinations.length });
+      setLoading(false);
       return;
     }
-    api('/destinations').then(({ destinations: rows }) => { setDestinations(rows); setError(''); }).catch((e) => setError(e.message));
+    let active = true;
+    const query = new URLSearchParams({ page: String(page), limit: '12' });
+    if (search) query.set('search', search);
+    if (mood) query.set('mood', mood);
+    if (budget) query.set('budget', budget);
+    if (province) query.set('province', province);
+    if (duration) query.set('duration', duration);
+    setLoading(true);
+    api(`/destinations?${query}`).then(({ destinations: rows, pagination: pageInfo }) => {
+      if (!active) return;
+      setDestinations(rows);
+      setPagination(pageInfo);
+      setError('');
+    }).catch((requestError) => {
+      if (active) setError(requestError.message);
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [search, mood, budget, province, duration, page]);
+  useEffect(() => {
+    if (STATIC_DEMO) return;
+    api('/destination-filters').then(setFilterOptions).catch((requestError) => setError(requestError.message));
   }, []);
+  useEffect(() => setSearchText(search), [search]);
   useEffect(() => { if (!STATIC_DEMO && user) api('/users/me/favorites').then(({ favorites }) => setFavoriteIds(favorites.map((f) => f.destinationId))).catch((e) => setError(e.message)); }, [user]);
-  const filtered = useMemo(() => destinations.filter((d) =>
+  const filtered = useMemo(() => STATIC_DEMO ? destinations.filter((d) =>
     (!search || `${d.name} ${d.province}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))) &&
     (!mood || d.moods?.some((m) => m.slug === mood)) && (!budget || d.budget === budget) &&
-    (!province || d.province === province) && (!duration || d.duration === duration)), [destinations, search, mood, budget, province, duration]);
-  function updateFilter(key, value) { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }
+    (!province || d.province === province) && (!duration || d.duration === duration)) : destinations, [destinations, search, mood, budget, province, duration]);
+  const pageCount = Math.max(1, Math.ceil((STATIC_DEMO ? filtered.length : pagination.total) / pagination.limit));
+  const visibleDestinations = STATIC_DEMO ? filtered.slice((page - 1) * pagination.limit, page * pagination.limit) : filtered;
+  function updateFilter(key, value) {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value); else next.delete(key);
+    next.delete('page');
+    setSearchParams(next);
+  }
+  function updatePage(nextPage) {
+    const next = new URLSearchParams(searchParams);
+    if (nextPage > 1) next.set('page', String(nextPage)); else next.delete('page');
+    setSearchParams(next);
+  }
   async function toggleFavorite(destination) {
     if (!user) return window.location.assign('/login');
     try {
@@ -212,34 +332,61 @@ function DestinationsPage() {
     } catch (error) { window.alert(error.message); }
   }
   return <Layout><section className="collection-hero wrap"><p className="eyebrow">SỔ TAY KHÁM PHÁ / 01</p><h1>Những nơi chốn<br /><em>đang gọi tên bạn.</em></h1><p>Mỗi vùng đất là một câu chuyện. Chọn nơi chốn hợp với cảm xúc của bạn hôm nay.</p></section>
-    <section className="collection wrap"><div className="filters"><label className="search-box"><Search size={17} /><input value={searchText} placeholder="Tìm điểm đến..." onChange={(e) => { setSearchText(e.target.value); updateFilter('search', e.target.value); }} /></label><label className="select-box"><Compass size={16} /><select value={mood} onChange={(e) => updateFilter('mood', e.target.value)}><option value="">Mọi tâm trạng</option>{moods.map((m) => <option key={m.slug} value={m.slug}>{m.name}</option>)}</select><ChevronDown size={15} /></label>    <label className="select-box"><select value={budget} onChange={(e) => updateFilter('budget', e.target.value)}><option value="">Mọi ngân sách</option><option>Tiết kiệm</option><option>Trung bình</option><option>Cao cấp</option></select><ChevronDown size={15} /></label><label className="select-box"><select value={province} onChange={(e) => updateFilter('province', e.target.value)}><option value="">Mọi tỉnh/thành</option>{Array.from(new Set(destinations.map((d) => d.province).filter(Boolean))).sort().map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={15} /></label><label className="select-box"><select value={duration} onChange={(e) => updateFilter('duration', e.target.value)}><option value="">Mọi thời lượng</option>{Array.from(new Set(destinations.map((d) => d.duration).filter(Boolean))).sort().map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={15} /></label><span className="results-count">{filtered.length} điểm đến</span>{(search || mood || budget || province || duration) && <button className="reset-link" onClick={() => { setSearchText(''); setSearchParams({}); }}>Xóa bộ lọc <X size={14} /></button>}</div>
-      {error && <p className="form-error" role="alert">{error}</p>}{filtered.length ? <div className="destination-grid collection-grid">{filtered.map((destination, i) => <DestinationCard key={destination.id} destination={destination} index={i} favoriteIds={favoriteIds} onFavorite={toggleFavorite} />)}</div> : !error && <div className="empty-state"><Compass size={30} /><h3>Chưa tìm thấy nơi phù hợp</h3><p>Thử thay đổi từ khoá hoặc bộ lọc nhé.</p><button className="text-link" onClick={() => { setSearchText(''); setSearchParams({}); }}>Xóa bộ lọc</button></div>}
+    <section className="collection wrap"><div className="filters"><label className="search-box"><Search size={17} /><input value={searchText} placeholder="Tìm điểm đến..." onChange={(e) => { setSearchText(e.target.value); updateFilter('search', e.target.value); }} /></label>
+      <StyledSelect label="Lọc theo tâm trạng" icon={Compass} value={mood} onChange={(value) => updateFilter('mood', value)} options={[{ value: '', label: 'Mọi tâm trạng' }, ...moods.map((item) => ({ value: item.slug, label: item.name }))]} />
+      <StyledSelect label="Lọc theo ngân sách" value={budget} onChange={(value) => updateFilter('budget', value)} options={['', 'Tiết kiệm', 'Trung bình', 'Cao cấp'].map((item, index) => ({ value: item, label: item || 'Mọi ngân sách' }))} />
+      <StyledSelect label="Lọc theo tỉnh thành" value={province} onChange={(value) => updateFilter('province', value)} options={[{ value: '', label: 'Mọi tỉnh/thành' }, ...filterOptions.provinces.map((item) => ({ value: item, label: item }))]} />
+      <StyledSelect label="Lọc theo thời lượng" value={duration} onChange={(value) => updateFilter('duration', value)} options={[{ value: '', label: 'Mọi thời lượng' }, ...filterOptions.durations.map((item) => ({ value: item, label: item }))]} />
+      <span className="results-count">{STATIC_DEMO ? filtered.length : pagination.total} điểm đến</span>{(search || mood || budget || province || duration) && <button className="reset-link" onClick={() => { setSearchText(''); setSearchParams({}); }}>Xóa bộ lọc <X size={14} /></button>}</div>
+      {error && <p className="form-error" role="alert">{error}</p>}{loading ? <div className="loading">Đang tìm điểm đến...</div> : visibleDestinations.length ? <><div className="destination-grid collection-grid">{visibleDestinations.map((destination, i) => <DestinationCard key={destination.id} destination={destination} index={i} favoriteIds={favoriteIds} onFavorite={toggleFavorite} />)}</div>{pageCount > 1 && <nav className="pagination" aria-label="Phân trang điểm đến"><button className="text-button" disabled={page <= 1} onClick={() => updatePage(page - 1)}>Trước</button><span>Trang {page} / {pageCount}</span><button className="text-button" disabled={page >= pageCount} onClick={() => updatePage(page + 1)}>Tiếp</button></nav>}</> : !error && <div className="empty-state"><Compass size={30} /><h3>Chưa tìm thấy nơi phù hợp</h3><p>Thử thay đổi từ khoá hoặc bộ lọc nhé.</p><button className="text-link" onClick={() => { setSearchText(''); setSearchParams({}); }}>Xóa bộ lọc</button></div>}
     </section>
   </Layout>;
 }
 
 function StoriesPage() {
   const [stories, setStories] = useState(STATIC_DEMO ? editorialStories : []);
+  const [categories, setCategories] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 12, total: editorialStories.length });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
+  const [page, setPage] = useState(1);
   useEffect(() => {
     if (STATIC_DEMO) {
       setStories(editorialStories);
+      setCategories([...new Set(editorialStories.map((story) => story.category))].sort());
+      setPagination({ page, limit: 12, total: editorialStories.length });
       setLoading(false);
       return;
     }
-    api('/stories').then(({ stories: rows }) => { setStories(rows); setError(''); }).catch((e) => setError(e.message)).finally(() => setLoading(false));
-  }, []);
-  const categories = useMemo(() => [...new Set(stories.map((story) => story.category))], [stories]);
-  const filtered = useMemo(() => stories.filter((story) =>
+    let active = true;
+    const query = new URLSearchParams({ page: String(page), limit: '12' });
+    if (search) query.set('search', search);
+    if (category) query.set('category', category);
+    setLoading(true);
+    api(`/stories?${query}`).then(({ stories: rows, categories: allCategories, pagination: pageInfo }) => {
+      if (!active) return;
+      setStories(rows);
+      setCategories(allCategories);
+      setPagination(pageInfo);
+      setError('');
+    }).catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [search, category, page]);
+  const filtered = useMemo(() => STATIC_DEMO ? stories.filter((story) =>
     (!category || story.category === category)
-    && (!search || `${story.title} ${story.excerpt} ${story.category}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')))), [stories, category, search]);
+    && (!search || `${story.title} ${story.excerpt} ${story.category}`.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')))) : stories, [stories, category, search]);
+  const totalStories = STATIC_DEMO ? filtered.length : pagination.total;
+  const visibleStories = STATIC_DEMO ? filtered.slice((page - 1) * pagination.limit, page * pagination.limit) : filtered;
+  const pageCount = Math.max(1, Math.ceil(totalStories / pagination.limit));
+  function updateSearch(value) { setSearch(value); setPage(1); }
+  function updateCategory(value) { setCategory(value); setPage(1); }
   return <Layout><section className="editorial-hero wrap"><p className="eyebrow">SỔ TAY KHÁM PHÁ / 02</p><h1>Chuyện kể<br /><em>từ những miền đất.</em></h1><p>Gặp gỡ âm nhạc, di sản và cảnh quan Việt Nam qua những bài viết ngắn có dẫn nguồn.</p><Link className="text-link" to="/hidden-vietnam">Muốn rẽ khỏi lối quen? Tìm những góc ít người biết <ArrowRight size={15} /></Link></section>
-    <section className="editorial-list wrap"><div className="editorial-filters"><label className="search-box"><Search size={17} /><input aria-label="Tìm câu chuyện" value={search} placeholder="Tìm câu chuyện..." onChange={(e) => setSearch(e.target.value)} /></label><label className="select-box"><select aria-label="Lọc theo chủ đề" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Mọi chủ đề</option>{categories.map((item) => <option key={item} value={item}>{item}</option>)}</select><ChevronDown size={15} /></label><span className="results-count">{filtered.length} câu chuyện</span></div>
+    <section className="editorial-list wrap"><div className="editorial-filters"><label className="search-box"><Search size={17} /><input aria-label="Tìm câu chuyện" value={search} placeholder="Tìm câu chuyện..." onChange={(e) => updateSearch(e.target.value)} /></label><StyledSelect label="Lọc theo chủ đề" value={category} onChange={updateCategory} options={[{ value: '', label: 'Mọi chủ đề' }, ...categories.map((item) => ({ value: item, label: item }))]} /><span className="results-count">{totalStories} câu chuyện</span></div>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {loading ? <div className="loading">Đang mở sổ tay câu chuyện...</div> : filtered.length ? <div className="editorial-grid">{filtered.map((story, i) => <EditorialCard key={story.slug} story={story} index={i} />)}</div> : <div className="empty-state"><Search size={30} /><h3>Chưa tìm thấy câu chuyện</h3><p>Thử một từ khóa hoặc chủ đề khác nhé.</p></div>}
+      {loading ? <div className="loading">Đang mở sổ tay câu chuyện...</div> : visibleStories.length ? <><div className="editorial-grid">{visibleStories.map((story, i) => <EditorialCard key={story.slug} story={story} index={(page - 1) * pagination.limit + i} />)}</div>{pageCount > 1 && <nav className="pagination" aria-label="Phân trang câu chuyện"><button className="text-button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Trước</button><span>Trang {page} / {pageCount}</span><button className="text-button" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>Tiếp</button></nav>}</> : <div className="empty-state"><Search size={30} /><h3>Chưa tìm thấy câu chuyện</h3><p>Thử một từ khóa hoặc chủ đề khác nhé.</p></div>}
     </section>
   </Layout>;
 }
@@ -283,32 +430,54 @@ function StoryDetailPage() {
   }
   if (loading) return <Layout><div className="loading">Đang mở câu chuyện...</div></Layout>;
   if (!story) return <Layout><div className="empty-state"><p className="eyebrow">SỔ TAY KHÁM PHÁ</p><h2>{error || 'Không tìm thấy câu chuyện.'}</h2><Link className="button" to="/stories">Quay lại câu chuyện <ArrowRight size={16} /></Link></div></Layout>;
-  const destination = demoDestinations.find((item) => item.slug === story.destinationSlug);
+  const destination = story.destinationName
+    ? { name: story.destinationName }
+    : demoDestinations.find((item) => item.slug === story.destinationSlug);
+  const destinationLink = story.destinationSlug
+    ? <Link className="text-link" to={`/destinations/${story.destinationSlug}`}>Mở trang điểm đến <ArrowRight size={15} /></Link>
+    : <span className="muted-copy">Câu chuyện chưa gắn với một điểm đến cụ thể.</span>;
   return <Layout><article className="story-detail-page wrap"><div className="breadcrumbs"><Link to="/">Trang chủ</Link><span>/</span><Link to="/stories">Chuyện & văn hóa</Link><span>/</span><span>{story.category}</span></div>
     <header className="story-detail-heading"><p className="eyebrow">{story.category}</p><h1>{story.title}</h1><p className="story-lead">{story.excerpt}</p><div className="story-meta"><span>{story.readingMinutes} phút đọc</span><span><MapPin size={14} /> {destination?.name || 'Việt Nam'}</span></div></header>
+    {story.coverImage && <Image className="story-detail-cover" src={story.coverImage} alt={story.title} />}
     <div className="story-detail-grid"><div className="story-article">{story.sections.map((section) => <section key={section.heading}><h2>{section.heading}</h2>{section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}</section>)}</div>
-      <aside className="story-aside"><p className="eyebrow">ĐỌC TIẾP</p><h2>Ghé thăm<br /><em>{destination?.name || 'nơi này'}.</em></h2><p>Tìm hiểu thêm về điểm đến và những trải nghiệm tại địa phương.</p><Link className="text-link" to={`/destinations/${story.destinationSlug}`}>Mở trang điểm đến <ArrowRight size={15} /></Link><div className="source-list"><h3>Nguồn tham khảo</h3>{story.sources.map((source) => <a href={source.url} key={source.url} target="_blank" rel="noreferrer">{source.title} <ArrowUpRight size={13} /></a>)}</div></aside>
+      <aside className="story-aside"><p className="eyebrow">ĐỌC TIẾP</p><h2>Ghé thăm<br /><em>{destination?.name || 'nơi này'}.</em></h2><p>Tìm hiểu thêm về điểm đến và những trải nghiệm tại địa phương.</p>{destinationLink}<div className="source-list"><h3>Nguồn tham khảo</h3>{story.sources.map((source) => <a href={source.url} key={source.url} target="_blank" rel="noreferrer">{source.title} <ArrowUpRight size={13} /></a>)}</div></aside>
     </div>
   </article></Layout>;
 }
 
 function HiddenVietnamPage() {
   const [places, setPlaces] = useState(STATIC_DEMO ? hiddenPlaces : []);
+  const [pagination, setPagination] = useState({ page: 1, limit: 12, total: hiddenPlaces.length });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
   useEffect(() => {
     if (STATIC_DEMO) {
       setPlaces(hiddenPlaces);
+      setPagination({ page, limit: 12, total: hiddenPlaces.length });
       setLoading(false);
       return;
     }
-    api('/hidden-vietnam').then(({ places: rows }) => { setPlaces(rows); setError(''); }).catch((e) => setError(e.message)).finally(() => setLoading(false));
-  }, []);
+    let active = true;
+    setLoading(true);
+    api(`/hidden-vietnam?page=${page}&limit=12`).then(({ places: rows, pagination: pageInfo }) => {
+      if (!active) return;
+      setPlaces(rows);
+      setPagination(pageInfo);
+      setError('');
+    }).catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [page]);
+  const pageCount = Math.max(1, Math.ceil((STATIC_DEMO ? hiddenPlaces.length : pagination.total) / pagination.limit));
+  const visiblePlaces = STATIC_DEMO ? places.slice((page - 1) * pagination.limit, page * pagination.limit) : places;
   return <Layout><section className="hidden-hero wrap"><p className="eyebrow">SỔ TAY KHÁM PHÁ / 03</p><h1>Việt Nam<br /><em>ngoài lối quen.</em></h1><p>Vài gợi ý để đi chậm, mở rộng hành trình và tìm thêm những nơi chốn đáng nhớ.</p><p className="muted-copy">Thông tin tham khảo từ Vietnam Tourism. Hãy kiểm tra điều kiện tham quan và hướng dẫn tại địa phương trước khi đi.</p></section>
-    <section className="hidden-list wrap">{error && <p className="form-error" role="alert">{error}</p>}{loading ? <div className="loading">Đang tìm những góc lặng...</div> : places.length ? <div className="hidden-grid">{places.map((place, i) => {
-      const destination = demoDestinations.find((item) => item.slug === place.destinationSlug);
-      return <article className="hidden-card" key={place.slug}><div className="hidden-card-meta"><span>{String(i + 1).padStart(2, '0')}</span><span>{destination?.name || 'Việt Nam'}</span></div><h2>{place.title}</h2><p>{place.summary}</p><div className="hidden-card-links"><Link className="text-link" to={`/destinations/${place.destinationSlug}`}>Khám phá khu vực <ArrowRight size={15} /></Link><a href={place.source.url} target="_blank" rel="noreferrer">Nguồn tham khảo <ArrowUpRight size={13} /></a></div></article>;
-    })}</div> : <div className="empty-state"><h3>Chưa có gợi ý nào</h3></div>}</section>
+    <section className="hidden-list wrap">{error && <p className="form-error" role="alert">{error}</p>}{loading ? <div className="loading">Đang tìm những góc lặng...</div> : visiblePlaces.length ? <><div className="hidden-grid">{visiblePlaces.map((place, i) => {
+      const destination = place.destinationName
+        ? { name: place.destinationName }
+        : demoDestinations.find((item) => item.slug === place.destinationSlug);
+      return <article className="hidden-card" key={place.slug}>{place.coverImage && <Image className="hidden-card-image" src={place.coverImage} alt={place.title} />}<div className="hidden-card-meta"><span>{String((page - 1) * pagination.limit + i + 1).padStart(2, '0')}</span><span>{destination?.name || place.province || 'Việt Nam'}</span></div><h2>{place.title}</h2><p>{place.summary}</p><div className="hidden-card-links">{place.destinationSlug ? <Link className="text-link" to={`/destinations/${place.destinationSlug}`}>Khám phá khu vực <ArrowRight size={15} /></Link> : <span className="muted-copy">{place.province || 'Việt Nam'}</span>}{place.source?.url && <a href={place.source.url} target="_blank" rel="noreferrer">Nguồn tham khảo <ArrowUpRight size={13} /></a>}</div></article>;
+    })}</div>{pageCount > 1 && <nav className="pagination" aria-label="Phân trang gợi ý"><button className="text-button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Trước</button><span>Trang {page} / {pageCount}</span><button className="text-button" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>Tiếp</button></nav>}</> : <div className="empty-state"><h3>Chưa có gợi ý nào</h3></div>}</section>
   </Layout>;
 }
 
@@ -694,51 +863,280 @@ function PassportPage() {
 
 function AdminContentPage() {
   const [destinations, setDestinations] = useState([]);
-  const [quizzes, setQuizzes] = useState([]);
-  const [selected, setSelected] = useState(null);
+  const [stories, setStories] = useState([]);
+  const [places, setPlaces] = useState([]);
+  const [tab, setTab] = useState('destinations');
+  const [selectedId, setSelectedId] = useState(null);
+  const [formReady, setFormReady] = useState(false);
   const [form, setForm] = useState({});
   const [notice, setNotice] = useState('');
-  useEffect(() => {
-    Promise.all([api('/admin/destinations'), api('/admin/quizzes')])
-      .then(([d, q]) => { setDestinations(d.destinations); setQuizzes(q.quizzes); })
-      .catch((error) => setNotice(error.message));
-  }, []);
-  function selectDestination(destination) {
-    setSelected({ type: 'destination', id: destination.id });
-    setForm({
-      name: destination.name || '',
-      province: destination.province || '',
-      shortDescription: destination.shortDescription || '',
-      description: destination.description || '',
-      bestTime: destination.bestTime || '',
-      budget: destination.budget || '',
-      duration: destination.duration || '',
-      latitude: destination.latitude || '',
-      longitude: destination.longitude || '',
-      transportation: typeof destination.transportation === 'object' ? JSON.stringify(destination.transportation, null, 2) : destination.transportation || '',
-      status: destination.status || 'draft',
-      reviewStatus: destination.reviewStatus || 'draft',
-      sourceNotes: destination.sourceNotes || '',
-    });
+  async function reload() {
+    const [destinationsData, storiesData, placesData] = await Promise.all([
+      api('/admin/destinations'),
+      api('/admin/editorial-stories'),
+      api('/admin/hidden-places'),
+    ]);
+    setDestinations(destinationsData.destinations);
+    setStories(storiesData.stories);
+    setPlaces(placesData.places);
+  }
+  useEffect(() => { reload().catch((error) => setNotice(error.message)); }, []);
+  const collections = { destinations, stories, hidden_places: places };
+  const activeItems = collections[tab] || [];
+
+  function emptyForm(type) {
+    if (type === 'destinations') return {
+      slug: '', name: '', province: '', shortDescription: '', description: '', coverImage: '',
+      bestTime: '', budget: '', duration: '', latitude: '', longitude: '', highlightsText: '', transportationText: '', sourceNotes: '',
+      status: 'draft', reviewStatus: 'draft',
+    };
+    if (type === 'stories') return {
+      slug: '', title: '', category: '', excerpt: '', destinationId: '', readingMinutes: 3,
+      body: '', sourcesText: '', coverImage: '', sourceNotes: '', status: 'draft', reviewStatus: 'draft',
+    };
+    return {
+      slug: '', title: '', province: '', destinationId: '', summary: '', sourceTitle: '',
+      sourceUrl: '', coverImage: '', sourceNotes: '', status: 'draft', reviewStatus: 'draft',
+    };
+  }
+  function editRecord(type, record) {
+    setSelectedId(record.id);
+    setFormReady(true);
+    if (type === 'destinations') {
+      setForm({
+        ...emptyForm(type),
+        ...record,
+        coverImage: record.coverImage || '',
+        highlightsText: record.highlights ? JSON.stringify(record.highlights, null, 2) : '',
+        transportationText: record.transportation ? JSON.stringify(record.transportation, null, 2) : '',
+      });
+    } else if (type === 'stories') {
+      setForm({
+        ...emptyForm(type),
+        ...record,
+        destinationId: record.destinationId || '',
+        body: (record.sections || []).map((section) => `## ${section.heading}\n\n${(section.paragraphs || []).join('\n\n')}`).join('\n\n'),
+        sourcesText: (record.sources || []).map((source) => `${source.title} | ${source.url}`).join('\n'),
+        coverImage: record.coverImage || '',
+      });
+    } else {
+      setForm({ ...emptyForm(type), ...record, destinationId: record.destinationId || '', coverImage: record.coverImage || '' });
+    }
+    setNotice('');
+  }
+  function newRecord(type = tab) {
+    setTab(type);
+    setSelectedId(null);
+    setForm(emptyForm(type));
+    setFormReady(true);
+    setNotice('');
   }
   async function save(e) {
     e.preventDefault();
-    if (!selected) return;
     try {
-      let transportation = form.transportation;
-      if (typeof transportation === 'string' && transportation.trim()) {
-        try { transportation = JSON.parse(transportation); } catch { throw new Error('Dữ liệu phương tiện di chuyển phải là JSON hợp lệ.'); }
-      } else if (!transportation) {
-        transportation = null;
+      let payload = { ...form };
+      if (tab === 'destinations') {
+        try {
+          payload.highlights = form.highlightsText.trim() ? JSON.parse(form.highlightsText) : null;
+          payload.transportation = form.transportationText.trim() ? JSON.parse(form.transportationText) : null;
+        } catch {
+          throw new Error('Địa điểm nổi bật và phương tiện di chuyển phải là JSON hợp lệ.');
+        }
+        delete payload.highlightsText;
+        delete payload.transportationText;
+      } else if (tab === 'stories') {
+        const sections = form.body.split(/\n(?=##\s)/).map((section) => {
+          const [headingLine, ...bodyLines] = section.trim().split('\n');
+          const heading = headingLine.startsWith('## ') ? headingLine.slice(3).trim() : form.title;
+          const paragraphs = (headingLine.startsWith('## ') ? bodyLines : [headingLine, ...bodyLines])
+            .join('\n')
+            .split(/\n\s*\n/)
+            .map((item) => item.trim())
+            .filter(Boolean);
+          return { heading, paragraphs };
+        }).filter((section) => section.paragraphs.length);
+        const sources = form.sourcesText.split('\n').map((line) => {
+          const separator = line.indexOf('|');
+          return separator < 0 ? null : { title: line.slice(0, separator).trim(), url: line.slice(separator + 1).trim() };
+        }).filter((source) => source?.title && source.url);
+        payload = {
+          ...payload,
+          destinationId: Number(form.destinationId) || null,
+          readingMinutes: Number(form.readingMinutes),
+          sections,
+          sources,
+        };
+        delete payload.body;
+        delete payload.sourcesText;
+      } else if (tab === 'hidden_places') {
+        payload.destinationId = Number(form.destinationId) || null;
       }
-      const endpoint = selected.type === 'destination'
-        ? `/admin/destinations/${selected.id}`
-        : `/admin/quizzes/${selected.id}`;
-      const data = await api(endpoint, { method: 'PUT', body: JSON.stringify({ ...form, transportation }) });
-      setNotice(data.destination ? 'Đã lưu điểm đến.' : 'Đã lưu quiz.');
+      if (!payload.coverImage) payload.coverImage = '';
+      if (selectedId) {
+        await api(`/admin/${tab === 'destinations' ? 'destinations' : tab === 'stories' ? 'editorial-stories' : 'hidden-places'}/${selectedId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        setNotice('Đã lưu nội dung.');
+      } else {
+        const { id, ...createPayload } = payload;
+        await api(`/admin/${tab === 'destinations' ? 'destinations' : tab === 'stories' ? 'editorial-stories' : 'hidden-places'}`, {
+          method: 'POST',
+          body: JSON.stringify(createPayload),
+        });
+        setNotice('Đã tạo bản ghi mới.');
+      }
+      await reload();
+      setSelectedId(null);
+      setForm(emptyForm(tab));
+      setFormReady(false);
     } catch (error) { setNotice(error.message); }
   }
-  return <Layout><section className="profile-page wrap"><p className="eyebrow">QUẢN TRỊ NỘI DUNG</p><h1>Khung biên tập<br /><em>đang chờ nội dung.</em></h1><p>Đây là khung nhập liệu và xét duyệt; dữ liệu chi tiết do thành viên biên tập cung cấp sau.</p>{notice && <p className={notice.includes('Đã') ? 'form-success' : 'form-error'}>{notice}</p>}<div className="profile-layout"><aside className="profile-card"><h2>Điểm đến</h2>{destinations.map((destination) => <button key={destination.id} type="button" className="text-link" onClick={() => selectDestination(destination)}>{destination.name || 'Chưa đặt tên'} — {destination.status}</button>)}</aside>{selected ? <form className="profile-form" onSubmit={save}><h3>Biên tập điểm đến</h3><label>Tên điểm đến<input value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label><label>Tỉnh/thành<input value={form.province || ''} onChange={(e) => setForm({ ...form, province: e.target.value })} /></label><label>Mô tả ngắn<textarea value={form.shortDescription || ''} onChange={(e) => setForm({ ...form, shortDescription: e.target.value })} /></label><label>Mô tả chi tiết<textarea value={form.description || ''} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label><label>Thời điểm tham quan<input value={form.bestTime || ''} onChange={(e) => setForm({ ...form, bestTime: e.target.value })} /></label><label>Ngân sách<input value={form.budget || ''} onChange={(e) => setForm({ ...form, budget: e.target.value })} /></label><label>Thời lượng gợi ý<input value={form.duration || ''} onChange={(e) => setForm({ ...form, duration: e.target.value })} /></label><label>Vĩ độ<input value={form.latitude || ''} onChange={(e) => setForm({ ...form, latitude: e.target.value })} /></label>  <label>Kinh độ<input value={form.longitude || ''} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /></label><label>Phương tiện di chuyển (JSON)<textarea value={form.transportation || ''} onChange={(e) => setForm({ ...form, transportation: e.target.value })} placeholder={'{"recommendation":"Máy bay + taxi","options":["Máy bay","Xe khách"]}'} /></label><label>Nguồn và ghi chú biên tập<textarea value={form.sourceNotes || ''} onChange={(e) => setForm({ ...form, sourceNotes: e.target.value })} /></label><label>Trạng thái<select value={form.status || 'draft'} onChange={(e) => setForm({ ...form, status: e.target.value })}><option value="draft">Nháp</option><option value="pending">Chờ duyệt</option><option value="published">Xuất bản</option><option value="archived">Lưu trữ</option></select></label><label>Xét duyệt<select value={form.reviewStatus || 'draft'} onChange={(e) => setForm({ ...form, reviewStatus: e.target.value })}><option value="draft">Nháp</option><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="rejected">Từ chối</option></select></label><button className="button" type="submit">Lưu thay đổi <Check size={16} /></button></form> : <div className="profile-form"><h3>Chọn một điểm đến để biên tập</h3><p className="muted-copy">Quiz hiện có {quizzes.length} bộ; khung sửa quiz sẽ được mở ở vòng tiếp theo sau khi dữ liệu/định dạng câu hỏi được nhóm xác nhận.</p></div>}</div></section></Layout>;
+  const collectionLabels = { destinations: 'Điểm đến', stories: 'Stories & văn hóa', hidden_places: 'Góc ít người biết' };
+  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const destinationOptions = [{ id: '', name: 'Không gắn điểm đến' }, ...destinations];
+  const routeBase = tab === 'destinations' ? 'destinations' : tab === 'stories' ? 'editorial-stories' : 'hidden-places';
+  const field = (title, key, type = 'text', options = {}) => <label className="cms-field" key={key}>{title}{type === 'textarea'
+    ? <textarea required={options.required} rows={options.rows || 4} value={form[key] || ''} onChange={(event) => update(key, event.target.value)} placeholder={options.placeholder} />
+    : <input required={options.required} type={type} min={options.min} maxLength={options.maxLength} step={options.step} value={form[key] ?? ''} onChange={(event) => update(key, type === 'number' ? Number(event.target.value) : event.target.value)} placeholder={options.placeholder} />}</label>;
+  return <Layout><section className="cms-page wrap">
+    <header className="cms-heading"><p className="eyebrow">BIÊN TẬP / VIETSTAMP</p><h1>Quản trị<br /><em>nội dung.</em></h1><p>Thêm và biên tập nội dung theo cùng một quy trình; nội dung nháp chưa hiển thị công khai.</p></header>
+    {notice && <p className={notice.startsWith('Đã') ? 'form-success' : 'form-error'} role="status">{notice}</p>}
+    <div className="cms-tabs" role="tablist" aria-label="Loại nội dung">
+      {Object.entries(collectionLabels).map(([key, title]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => newRecord(key)}>{title}</button>)}
+    </div>
+    <div className="cms-layout">
+      <aside className="cms-sidebar"><div className="cms-sidebar-heading"><div><span className="eyebrow">{activeItems.length} BẢN GHI</span><h2>{collectionLabels[tab]}</h2></div><button type="button" className="button button-small" onClick={() => newRecord()}>Thêm mới</button></div>
+        <div className="cms-record-list">{activeItems.map((record) => <button type="button" key={record.id} className={`cms-record ${selectedId === record.id ? 'is-active' : ''}`} onClick={() => editRecord(tab, record)}><strong>{record.name || record.title}</strong><span>{record.province || record.category || record.destinationName || 'Chưa phân loại'}</span><small>{record.status} · {record.reviewStatus}</small></button>)}
+          {!activeItems.length && <p className="muted-copy">Chưa có bản ghi. Hãy tạo nội dung đầu tiên.</p>}
+        </div>
+      </aside>
+      <div className="cms-editor">
+        {!formReady
+          ? <div className="cms-empty"><p className="eyebrow">BẮT ĐẦU BIÊN TẬP</p><h2>Chọn nội dung<br /><em>hoặc thêm mới.</em></h2><p>Điểm đến, câu chuyện và địa danh ít người biết được quản lý riêng, có liên kết với nhau khi cần.</p></div>
+          : <form className="cms-form" onSubmit={save}>
+            <div className="cms-form-heading"><div><p className="eyebrow">{selectedId ? 'ĐANG BIÊN TẬP' : 'BẢN GHI MỚI'}</p><h2>{selectedId ? 'Chỉnh sửa nội dung' : 'Tạo nội dung'}</h2></div><span className="cms-status">{form.status || 'draft'}</span></div>
+            {field('Đường dẫn (slug)', 'slug', 'text', { required: true, maxLength: 160, placeholder: 'vi-du-dia-diem' })}
+            {tab === 'destinations' && <>
+              {field('Tên điểm đến', 'name', 'text', { required: true, maxLength: 100 })}
+              {field('Tỉnh/thành', 'province', 'text', { required: true, maxLength: 100 })}
+              {field('Mô tả ngắn', 'shortDescription', 'textarea', { required: true, rows: 3 })}
+              {field('Mô tả chi tiết', 'description', 'textarea', { required: true, rows: 7 })}
+              {field('Ảnh bìa (URL)', 'coverImage', 'url')}
+              <div className="cms-field-grid">{field('Thời điểm tham quan', 'bestTime')}{field('Ngân sách', 'budget')}{field('Thời lượng gợi ý', 'duration')}{field('Vĩ độ', 'latitude')}{field('Kinh độ', 'longitude')}</div>
+              {field('Địa điểm nổi bật (JSON)', 'highlightsText', 'textarea', { rows: 4, placeholder: '{"attractions":["Địa điểm"],"cuisine":["Món ăn"]}' })}
+              {field('Phương tiện di chuyển (JSON)', 'transportationText', 'textarea', { rows: 4, placeholder: '{"recommendation":"Mô tả","options":["Xe khách"]}' })}
+              {field('Nguồn / ghi chú biên tập', 'sourceNotes', 'textarea')}
+            </>}
+            {tab === 'stories' && <>
+              {field('Chủ đề', 'category', 'text', { required: true, maxLength: 100 })}
+              {field('Mô tả ngắn', 'excerpt', 'textarea', { required: true, rows: 3 })}
+              <label className="cms-field">Điểm đến liên quan<select value={form.destinationId || ''} onChange={(event) => update('destinationId', event.target.value)}>{destinationOptions.map((destination) => <option key={destination.id} value={destination.id}>{destination.name || destination.title}</option>)}</select></label>
+              {field('Thời gian đọc (phút)', 'readingMinutes', 'number', { required: true, min: 1 })}
+              {field('Nội dung (dùng ## Tiêu đề để mở từng phần, dòng trống để ngăn cách đoạn)', 'body', 'textarea', { required: true, rows: 12, placeholder: '## Phần mở đầu\n\nNội dung đoạn thứ nhất.\n\nNội dung đoạn thứ hai.\n\n## Phần tiếp theo\n\nNội dung tiếp theo.' })}
+              {field('Nguồn tham khảo (mỗi dòng: Tên nguồn | https://...)', 'sourcesText', 'textarea', { required: true, rows: 4 })}
+              {field('Ảnh bìa (URL)', 'coverImage', 'url')}
+              {field('Ghi chú biên tập', 'sourceNotes', 'textarea')}
+            </>}
+            {tab === 'hidden_places' && <>
+              {field('Tên địa điểm', 'title', 'text', { required: true, maxLength: 160 })}
+              {field('Tỉnh/thành', 'province', 'text', { maxLength: 100 })}
+              <label className="cms-field">Điểm đến liên quan<select value={form.destinationId || ''} onChange={(event) => update('destinationId', event.target.value)}>{destinationOptions.map((destination) => <option key={destination.id} value={destination.id}>{destination.name || destination.title}</option>)}</select></label>
+              {field('Mô tả', 'summary', 'textarea', { required: true, rows: 6 })}
+              {field('Tên nguồn', 'sourceTitle', 'text', { required: true, maxLength: 255 })}
+              {field('URL nguồn HTTPS', 'sourceUrl', 'url', { required: true })}
+              {field('Ảnh bìa (URL)', 'coverImage', 'url')}
+              {field('Ghi chú biên tập', 'sourceNotes', 'textarea')}
+            </>}
+            <div className="cms-field-grid">
+              <label className="cms-field">Trạng thái<select value={form.status || 'draft'} onChange={(event) => update('status', event.target.value)}><option value="draft">Nháp</option><option value="pending">Chờ duyệt</option><option value="published">Xuất bản</option><option value="archived">Lưu trữ</option></select></label>
+              <label className="cms-field">Kiểm duyệt<select value={form.reviewStatus || 'draft'} onChange={(event) => update('reviewStatus', event.target.value)}><option value="draft">Nháp</option><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="rejected">Từ chối</option></select></label>
+            </div>
+            <div className="cms-form-actions"><button className="button" type="submit">{selectedId ? 'Lưu thay đổi' : 'Tạo bản ghi'} <Check size={16} /></button>{selectedId && <button className="text-button" type="button" onClick={() => { setSelectedId(null); setForm(emptyForm(tab)); }}>Hủy</button>}</div>
+          </form>}
+      </div>
+    </div>
+    <p className="cms-footnote">Bản nháp chỉ được hiển thị trong trang quản trị. Nội dung công khai cần đồng thời ở trạng thái “Xuất bản” và “Đã duyệt”.</p>
+  </section></Layout>;
+}
+
+function ContentProposalPage() {
+  const [destinations, setDestinations] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
+  const [form, setForm] = useState({ contentType: 'destination', title: '', province: '', destinationId: '', category: '', summary: '', details: '', sourceTitle: '', sourceUrl: '' });
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function loadSubmissions() {
+    const [{ destinations: rows }, { submissions: items }] = await Promise.all([
+      api('/destinations'),
+      api('/users/me/content-submissions'),
+    ]);
+    setDestinations(rows);
+    setSubmissions(items);
+  }
+  useEffect(() => { loadSubmissions().catch((error) => setNotice(error.message)); }, []);
+  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setNotice('');
+    try {
+      const data = await api('/content-submissions', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          destinationId: Number(form.destinationId) || null,
+          province: form.province.trim() || undefined,
+          category: form.category.trim() || undefined,
+          details: form.details.trim() || undefined,
+        }),
+      });
+      setNotice(data.message);
+      setForm({ contentType: form.contentType, title: '', province: '', destinationId: '', category: '', summary: '', details: '', sourceTitle: '', sourceUrl: '' });
+      await loadSubmissions();
+    } catch (error) { setNotice(error.message); } finally { setBusy(false); }
+  }
+  const typeNames = { destination: 'Đề xuất điểm đến', story: 'Câu chuyện', hidden_place: 'Góc ít người biết' };
+  return <Layout><section className="proposal-page wrap"><header className="proposal-heading"><p className="eyebrow">GÓP CHUYỆN / VIETSTAMP</p><h1>Gợi ý một miền đất<br /><em>để mọi người cùng khám phá.</em></h1><p>Đề xuất sẽ được biên tập viên xem xét trước khi xuất hiện trên website. Vui lòng dẫn nguồn đáng tin cậy; gửi đề xuất không đồng nghĩa nội dung sẽ được xuất bản.</p></header>
+    {notice && <p className={notice.includes('đã được gửi') ? 'form-success' : 'form-error'} role="status">{notice}</p>}
+    <div className="proposal-layout"><form className="proposal-form" onSubmit={submit}>
+      <label>Loại đề xuất<select value={form.contentType} onChange={(event) => update('contentType', event.target.value)}><option value="destination">Điểm đến mới</option><option value="story">Câu chuyện văn hóa</option><option value="hidden_place">Góc ít người biết</option></select></label>
+      <label>Tiêu đề<input required minLength="3" maxLength="180" value={form.title} onChange={(event) => update('title', event.target.value)} /></label>
+      {form.contentType !== 'story' && <label>Tỉnh/thành<input required maxLength="100" value={form.province} onChange={(event) => update('province', event.target.value)} /></label>}
+      {form.contentType === 'story' && <label>Chủ đề<input required maxLength="100" value={form.category} onChange={(event) => update('category', event.target.value)} placeholder="Ví dụ: Di sản, ẩm thực, đời sống" /></label>}
+      {form.contentType !== 'destination' && <label>Điểm đến liên quan (không bắt buộc)<select value={form.destinationId} onChange={(event) => update('destinationId', event.target.value)}><option value="">Chưa gắn điểm đến</option>{destinations.map((destination) => <option key={destination.id} value={destination.id}>{destination.name} — {destination.province}</option>)}</select></label>}
+      <label>Mô tả ngắn<input required minLength="20" maxLength="3000" value={form.summary} onChange={(event) => update('summary', event.target.value)} /></label>
+      <label>Thông tin chi tiết<textarea rows="7" value={form.details} onChange={(event) => update('details', event.target.value)} placeholder="Thông tin, trải nghiệm hoặc nội dung câu chuyện bạn muốn đề xuất." /></label>
+      <div className="proposal-source"><p className="eyebrow">NGUỒN KIỂM CHỨNG</p><label>Tên nguồn<input required maxLength="255" value={form.sourceTitle} onChange={(event) => update('sourceTitle', event.target.value)} /></label><label>Đường dẫn HTTPS<input required type="url" value={form.sourceUrl} onChange={(event) => update('sourceUrl', event.target.value)} placeholder="https://" /></label></div>
+      <button className="button" disabled={busy}>{busy ? 'Đang gửi...' : 'Gửi để xét duyệt'} <Send size={16} /></button>
+    </form><aside className="proposal-history"><p className="eyebrow">ĐỀ XUẤT CỦA BẠN</p><h2>Theo dõi<br /><em>trạng thái.</em></h2>{submissions.length ? submissions.map((item) => <article key={item.id}><span>{typeNames[item.contentType]} · {new Date(item.createdAt).toLocaleDateString('vi-VN')}</span><h3>{item.title}</h3><strong className={`submission-status status-${item.status}`}>{item.status === 'pending' ? 'Đang xem xét' : item.status === 'accepted' ? 'Đã tiếp nhận · đang biên tập' : 'Chưa được tiếp nhận'}</strong>{item.reviewerNote && <p>{item.reviewerNote}</p>}</article>) : <p className="muted-copy">Các đề xuất bạn gửi sẽ hiển thị ở đây.</p>}</aside></div>
+  </section></Layout>;
+}
+
+function ContentSubmissionReviewPage() {
+  const [submissions, setSubmissions] = useState([]);
+  const [notes, setNotes] = useState({});
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
+  async function load() {
+    const { submissions: records } = await api('/admin/content-submissions');
+    setSubmissions(records);
+  }
+  useEffect(() => { load().catch((failure) => setError(failure.message)); }, []);
+  async function review(item, status) {
+    setBusyId(item.id);
+    setError('');
+    try {
+      await api(`/admin/content-submissions/${item.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, reviewerNote: notes[item.id] || '' }),
+      });
+      await load();
+    } catch (failure) { setError(failure.message); } finally { setBusyId(null); }
+  }
+  const typeNames = { destination: 'Điểm đến', story: 'Stories & văn hóa', hidden_place: 'Góc ít người biết' };
+  return <Layout><section className="proposal-review-page wrap"><p className="eyebrow">KIỂM DUYỆT / ĐÓNG GÓP CỘNG ĐỒNG</p><h1>Đề xuất<br /><em>từ người lữ hành.</em></h1><p>Tiếp nhận sẽ tạo bản nháp trong công cụ quản trị; chưa tự động xuất bản lên trang công khai.</p>{error && <p className="form-error" role="alert">{error}</p>}
+    <div className="submission-review-list">{submissions.length ? submissions.map((item) => <article className="submission-review-card" key={item.id}><header><div><span className="eyebrow">{typeNames[item.contentType]} · {item.contributorName} · {new Date(item.createdAt).toLocaleDateString('vi-VN')}</span><h2>{item.title}</h2></div><strong className={`submission-status status-${item.status}`}>{item.status === 'pending' ? 'Chờ xem xét' : item.status === 'accepted' ? 'Đã tiếp nhận' : 'Từ chối'}</strong></header><p>{item.summary}</p>{item.details && <blockquote>{item.details}</blockquote>}<p>{item.province || item.destinationName || item.category || ''}</p>{item.sourceUrl && <a className="text-link" href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceTitle || 'Mở nguồn tham khảo'} <ArrowUpRight size={14} /></a>}{item.linkedContentId && <p className="form-success">Đã tạo bản nháp nội dung #{item.linkedContentId}; quản trị viên có thể hoàn thiện trong trang quản trị nội dung.</p>}{item.status === 'pending' && <><label className="review-note">Ghi chú cho người gửi<textarea rows="2" value={notes[item.id] || ''} onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))} /></label><div className="cms-form-actions"><button className="button" type="button" disabled={busyId === item.id} onClick={() => review(item, 'accepted')}>Tiếp nhận thành bản nháp <Check size={15} /></button><button className="button button-outline" type="button" disabled={busyId === item.id} onClick={() => review(item, 'rejected')}>Từ chối</button></div></>}</article>) : <div className="empty-state"><h2>Chưa có đề xuất</h2><p>Khi thành viên gửi gợi ý, chúng sẽ xuất hiện tại đây để được xét duyệt.</p></div>}</div></section></Layout>;
 }
 
 function ProfilePage() {
@@ -921,7 +1319,18 @@ function ItineraryPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [printTarget, setPrintTarget] = useState(null);
   useEffect(() => { api('/destinations').then(({ destinations: rows }) => { setDestinations(rows); if (rows[0]) setSelected(String(rows[0].id)); }).catch((error) => setNotice(error.message)); api('/users/me/itineraries').then(({ itineraries }) => setSaved(itineraries)).catch((error) => setNotice(error.message)); }, []);
+  useEffect(() => {
+    if (!printTarget) return undefined;
+    const finishPrint = () => setPrintTarget(null);
+    window.addEventListener('afterprint', finishPrint);
+    const frame = window.requestAnimationFrame(() => window.print());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('afterprint', finishPrint);
+    };
+  }, [printTarget]);
   const destination = destinations.find((d) => String(d.id) === selected);
   const templates = {
     'Cân bằng': ['Đến nơi, làm quen với phố xá','Khám phá điểm đến và thưởng thức đặc sản','Buổi sáng chậm rãi, mua quà địa phương'],
@@ -967,7 +1376,10 @@ function ItineraryPage() {
       setNotice('Liên kết chia sẻ đã được thu hồi.');
     } catch (error) { setNotice(error.message); }
   }
-  return <Layout><section className="itinerary-page wrap"><p className="eyebrow">CUỐN SỔ LÊN ĐƯỜNG / 01</p><h1>Chuyến đi của bạn,<br /><em>bắt đầu từ đây.</em></h1><p className="itinerary-lead">Chọn một nơi chốn, nhịp điệu và số ngày. Một lịch trình gợi ý sẽ giúp bạn khởi đầu.</p><div className="itinerary-builder"><div className="planner-controls"><label>ĐI ĐÂU?<select value={selected} onChange={(e) => setSelected(e.target.value)}>{destinations.map((d) => <option key={d.id} value={d.id}>{d.name} — {d.province}</option>)}</select></label><label>BAO NHIÊU NGÀY?<select value={days} onChange={(e) => setDays(e.target.value)}>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></label><label>NHỊP ĐIỆU CHUYẾN ĐI<select value={style} onChange={(e) => setStyle(e.target.value)}>{Object.keys(templates).map((x) => <option key={x}>{x}</option>)}</select></label><button className="button" onClick={save} disabled={busy || !destination}>{busy ? 'Đang lưu...' : editingId ? 'Cập nhật hành trình' : 'Lưu hành trình'} <Bookmark size={16} /></button>{editingId && <button className="text-button" onClick={() => setEditingId(null)}>Hủy chỉnh sửa</button>}{notice && <p className={notice.startsWith('Đã lưu') || notice.startsWith('Đã cập nhật') ? 'form-success' : 'form-error'} role="status">{notice}</p>}</div><div className="planner-preview"><div className="planner-image">{destination && <Image src={destination.coverImage} alt={destination.name} />}<span>{destination?.province}</span></div><div className="timeline">{Array.from({ length: Number(days) }, (_,i) => <div className="day-plan" key={i}><span>NGÀY {String(i+1).padStart(2,'0')}</span><div><h3>{i===0 ? `Chào ${destination?.name || 'bạn'} nhé!` : `${destination?.name || 'Hành trình'} · ngày ${i+1}`}</h3><p><b>Sáng</b> {templates[style][i%3]}</p><p><b>Chiều</b> {templates[style][(i+1)%3]}</p><p><b>Tối</b> Thưởng thức món ngon địa phương và ghi lại một kỷ niệm.</p></div></div>)}</div></div></div><section className="saved-itineraries"><div className="section-heading compact"><div><p className="eyebrow">NHỮNG TRANG ĐÃ GẤP LẠI</p><h2>Hành trình <em>đã lưu.</em></h2></div></div>{saved.length ? <div className="saved-list">{saved.map((item) => {const d=destinations.find((x) => x.id===item.destinationId); return <article key={item.id}><div><span className="eyebrow">{d?.name || 'VIỆT NAM'} · {item.days} NGÀY</span><h3>{item.title}</h3><span>{item.style}</span></div>  <div className="saved-actions"><button className="text-button" onClick={() => edit(item)}>Sửa</button><button className="text-button" onClick={() => share(item.id)}>Chia sẻ</button><button className="text-button" onClick={() => revokeShare(item.id)}>Thu hồi</button><button className="text-button" onClick={() => window.print()}>Xuất PDF / In</button><button className="text-button" onClick={() => remove(item.id)}>Xóa</button></div></article>;})}</div> : <p className="muted-copy">Hành trình bạn lưu sẽ được giữ lại ở đây.</p>}</section></section></Layout>;
+  const printableDestination = printTarget && destinations.find((item) => item.id === printTarget.destinationId);
+  return <Layout><div className="print-container"><section className="itinerary-page wrap"><p className="eyebrow">CUỐN SỔ LÊN ĐƯỜNG / 01</p><h1>Chuyến đi của bạn,<br /><em>bắt đầu từ đây.</em></h1><p className="itinerary-lead">Chọn một nơi chốn, nhịp điệu và số ngày. Một lịch trình gợi ý sẽ giúp bạn khởi đầu.</p><div className="itinerary-builder"><div className="planner-controls"><label>ĐI ĐÂU?<select value={selected} onChange={(e) => setSelected(e.target.value)}>{destinations.map((d) => <option key={d.id} value={d.id}>{d.name} — {d.province}</option>)}</select></label><label>BAO NHIÊU NGÀY?<select value={days} onChange={(e) => setDays(e.target.value)}>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></label><label>NHỊP ĐIỆU CHUYẾN ĐI<select value={style} onChange={(e) => setStyle(e.target.value)}>{Object.keys(templates).map((x) => <option key={x}>{x}</option>)}</select></label><button className="button" onClick={save} disabled={busy || !destination}>{busy ? 'Đang lưu...' : editingId ? 'Cập nhật hành trình' : 'Lưu hành trình'} <Bookmark size={16} /></button>{editingId && <button className="text-button" onClick={() => setEditingId(null)}>Hủy chỉnh sửa</button>}{notice && <p className={notice.startsWith('Đã lưu') || notice.startsWith('Đã cập nhật') ? 'form-success' : 'form-error'} role="status">{notice}</p>}</div><div className="planner-preview"><div className="planner-image">{destination && <Image src={destination.coverImage} alt={destination.name} />}<span>{destination?.province}</span></div><div className="timeline">{Array.from({ length: Number(days) }, (_,i) => <div className="day-plan" key={i}><span>NGÀY {String(i+1).padStart(2,'0')}</span><div><h3>{i===0 ? `Chào ${destination?.name || 'bạn'} nhé!` : `${destination?.name || 'Hành trình'} · ngày ${i+1}`}</h3><p><b>Sáng</b> {templates[style][i%3]}</p><p><b>Chiều</b> {templates[style][(i+1)%3]}</p><p><b>Tối</b> Thưởng thức món ngon địa phương và ghi lại một kỷ niệm.</p></div></div>)}</div></div></div><section className="saved-itineraries"><div className="section-heading compact"><div><p className="eyebrow">NHỮNG TRANG ĐÃ GẤP LẠI</p><h2>Hành trình <em>đã lưu.</em></h2></div></div>{saved.length ? <div className="saved-list">{saved.map((item) => {const d=destinations.find((x) => x.id===item.destinationId); return <article key={item.id}><div><span className="eyebrow">{d?.name || 'VIỆT NAM'} · {item.days} NGÀY</span><h3>{item.title}</h3><span>{item.style}</span></div>  <div className="saved-actions"><button className="text-button" onClick={() => edit(item)}>Sửa</button><button className="text-button" onClick={() => share(item.id)}>Chia sẻ</button><button className="text-button" onClick={() => revokeShare(item.id)}>Thu hồi</button><button className="text-button" onClick={() => setPrintTarget(item)}>Xuất PDF / In</button><button className="text-button" onClick={() => remove(item.id)}>Xóa</button></div></article>;})}</div> : <p className="muted-copy">Hành trình bạn lưu sẽ được giữ lại ở đây.</p>}</section>
+    </section>{printTarget && <article className="itinerary-print-sheet print-sheet"><header><p className="eyebrow">VIETSTAMP · HÀNH TRÌNH CỦA BẠN</p><h1>{printTarget.title}</h1><p>{printableDestination?.name || 'Việt Nam'} · {printableDestination?.province || ''} · {printTarget.days} ngày · {printTarget.style || 'Cân bằng'}</p></header>{printableDestination?.coverImage && <Image src={printableDestination.coverImage} alt={printableDestination.name} />}{(printTarget.schedule || []).map((day) => <section className="print-day" key={day.day}><p className="eyebrow">NGÀY {String(day.day).padStart(2, '0')}</p><h2>{printableDestination?.name || 'Hành trình'} · ngày {day.day}</h2><p><b>Sáng</b> {day.morning}</p><p><b>Chiều</b> {day.afternoon}</p><p><b>Tối</b> {day.evening}</p></section>)}<footer>VietStamp · Đi để hiểu, hiểu để yêu</footer></article>}
+  </div></Layout>;
 }
 
 function SharedItineraryPage() {
@@ -981,12 +1393,12 @@ function SharedItineraryPage() {
   }, [token]);
   if (error) return <Layout><div className="empty-state"><h1>Liên kết không khả dụng</h1><p>{error}</p></div></Layout>;
   if (!data) return <Layout><div className="loading">Đang mở hành trình được chia sẻ...</div></Layout>;
-  return <Layout><section className="itinerary-page wrap"><p className="eyebrow">HÀNH TRÌNH ĐƯỢC CHIA SẺ</p><h1>{data.itinerary.title}</h1><p>{data.destination?.name || 'Việt Nam'} · {data.itinerary.days} ngày · {data.itinerary.style || 'Cân bằng'}</p><button className="button" onClick={() => window.print()}>Xuất PDF / In</button><div className="timeline">{data.itinerary.schedule?.map((day) => <div className="day-plan" key={day.day}><span>NGÀY {String(day.day).padStart(2, '0')}</span><div><p><b>Sáng</b> {day.morning}</p><p><b>Chiều</b> {day.afternoon}</p><p><b>Tối</b> {day.evening}</p></div></div>)}</div></section></Layout>;
+  return <Layout><div className="print-container wrap"><article className="itinerary-page shared-itinerary print-sheet"><p className="eyebrow">HÀNH TRÌNH ĐƯỢC CHIA SẺ</p><h1>{data.itinerary.title}</h1><p>{data.destination?.name || 'Việt Nam'} · {data.destination?.province || ''} · {data.itinerary.days} ngày · {data.itinerary.style || 'Cân bằng'}</p><button className="button print-hidden" onClick={() => window.print()}>Xuất PDF / In</button><div className="timeline">{data.itinerary.schedule?.map((day) => <div className="day-plan print-day" key={day.day}><span>NGÀY {String(day.day).padStart(2, '0')}</span><div><p><b>Sáng</b> {day.morning}</p><p><b>Chiều</b> {day.afternoon}</p><p><b>Tối</b> {day.evening}</p></div></div>)}</div><footer className="print-footer">VietStamp · Đi để hiểu, hiểu để yêu</footer></article></div></Layout>;
 }
 
 function NotFound() { return <Layout><div className="empty-state"><p className="eyebrow">404 / LẠC MẤT RỒI</p><h1>Trang này chưa có<br /><em>trên bản đồ.</em></h1><Link className="button" to="/">Quay về trang chủ <ArrowRight size={16} /></Link></div></Layout>; }
 
 export default function App() {
   const { user, loading } = useAuth();
-  return <Routes><Route path="/" element={<HomePage />} /><Route path="/shared/itinerary/:token" element={<SharedItineraryPage />} /><Route path="/destinations" element={<DestinationsPage />} /><Route path="/destinations/:slug" element={<DetailPage />} /><Route path="/stories" element={<StoriesPage />} /><Route path="/stories/:slug" element={<StoryDetailPage />} /><Route path="/hidden-vietnam" element={<HiddenVietnamPage />} /><Route path="/community" element={<CommunityFeedPage />} /><Route path="/community/new" element={<Protected><CommunityComposerPage /></Protected>} /><Route path="/community/:id" element={<CommunityPostPage />} /><Route path="/moderation" element={<Protected><ModerationPage /></Protected>} /><Route path="/admin/content" element={<Protected><AdminContentPage /></Protected>} /><Route path="/login" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage />} /><Route path="/register" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage mode="register" />} /><Route path="/forgot-password" element={<ForgotPasswordPage />} /><Route path="/reset-password" element={<ResetPasswordPage />} /><Route path="/verify-email" element={<VerifyEmailPage />} /><Route path="/passport" element={<Protected><PassportPage /></Protected>} /><Route path="/profile" element={<Protected><ProfilePage /></Protected>} /><Route path="/library" element={<Protected><LibraryPage /></Protected>} /><Route path="/journal" element={<Protected><JournalPage /></Protected>} /><Route path="/itinerary" element={<Protected><ItineraryPage /></Protected>} /><Route path="*" element={<NotFound />} /></Routes>;
+  return <Routes><Route path="/" element={<HomePage />} /><Route path="/shared/itinerary/:token" element={<SharedItineraryPage />} /><Route path="/destinations" element={<DestinationsPage />} /><Route path="/destinations/:slug" element={<DetailPage />} /><Route path="/stories" element={<StoriesPage />} /><Route path="/stories/:slug" element={<StoryDetailPage />} /><Route path="/hidden-vietnam" element={<HiddenVietnamPage />} /><Route path="/community" element={<CommunityFeedPage />} /><Route path="/community/new" element={<Protected><CommunityComposerPage /></Protected>} /><Route path="/community/:id" element={<CommunityPostPage />} /><Route path="/contribute/content" element={<Protected><ContentProposalPage /></Protected>} /><Route path="/moderation" element={<Protected><ModerationPage /></Protected>} /><Route path="/moderation/content-submissions" element={<Protected><ContentSubmissionReviewPage /></Protected>} /><Route path="/admin/content" element={<Protected><AdminContentPage /></Protected>} /><Route path="/login" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage />} /><Route path="/register" element={loading ? <div className="loading">Đang tải...</div> : <AuthPage mode="register" />} /><Route path="/forgot-password" element={<ForgotPasswordPage />} /><Route path="/reset-password" element={<ResetPasswordPage />} /><Route path="/verify-email" element={<VerifyEmailPage />} /><Route path="/passport" element={<Protected><PassportPage /></Protected>} /><Route path="/profile" element={<Protected><ProfilePage /></Protected>} /><Route path="/library" element={<Protected><LibraryPage /></Protected>} /><Route path="/journal" element={<Protected><JournalPage /></Protected>} /><Route path="/itinerary" element={<Protected><ItineraryPage /></Protected>} /><Route path="*" element={<NotFound />} /></Routes>;
 }

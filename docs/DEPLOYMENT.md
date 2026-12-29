@@ -20,6 +20,8 @@ Vercel Functions dùng Supabase shared transaction pooler và `DATABASE_POOL_MAX
 
 Không chạy Drizzle migration, `db:push` hoặc seed tự động trong build/deploy. Migrations `0000`–`0005` đã được thử trên DB local mới, rồi áp dụng lên Supabase Production sau khi xác nhận backup. Seed nội dung chính thức cũng đã chạy theo transaction; không nhập users, sessions, dữ liệu thử nghiệm/community hay Storage objects. Những thao tác này không tự chạy khi deploy.
 
+Migrations `0008_lazy_moon_knight.sql` và `0009_secret_chameleon.sql` bổ sung CMS cho Stories/Hidden Vietnam và chuyển dữ liệu mẫu hiện có sang PostgreSQL. Theo yêu cầu của người dùng, hai migration đã được áp dụng vào Supabase Production đang cấu hình theo đúng thứ tự. Đã xác minh bảng migration có 10 bản ghi, ba bảng nội dung tồn tại và backfill có 4 Stories cùng 4 Hidden Vietnam. Các migration không tự chạy trong build/deploy.
+
 Người dùng đã báo `main` được deploy. GitHub ghi nhận deployment của `main` ở môi trường GitHub Pages; Vercel runtime chưa được xác minh. GitHub Pages chỉ phục vụ frontend tĩnh, không chạy Express Function `/api`.
 
 ## Chưa xác minh

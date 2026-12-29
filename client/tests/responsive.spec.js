@@ -39,3 +39,26 @@ test('mobile navigation groups expand by tap', async ({ page }) => {
   await expect(page.locator('#nav-discover')).toBeVisible();
   await expect(page.locator('#nav-discover').getByRole('link', { name: 'Điểm đến', exact: true })).toBeVisible();
 });
+
+test('destination filter dropdown matches the editorial styling and supports keyboard', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chrome');
+  await page.goto('/destinations');
+  const budgetFilter = page.getByRole('button', { name: 'Lọc theo ngân sách' });
+  await budgetFilter.hover();
+  const option = page.getByRole('option', { name: 'Tiết kiệm' });
+  await expect(option).toBeVisible();
+  await budgetFilter.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/budget=Ti%E1%BA%BFt%C2%A0ki%E1%BB%87m|budget=Ti%E1%BA%BFt\+ki%E1%BB%87m|budget=Ti%E1%BA%BFt%20ki%E1%BB%87m/);
+  await expect(budgetFilter).toContainText('Tiết kiệm');
+});
+
+test('destination filter dropdown works with mobile taps', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/destinations');
+  await page.getByRole('button', { name: 'Lọc theo ngân sách' }).click();
+  await page.getByRole('option', { name: 'Cao cấp' }).click();
+  await expect(page.getByRole('button', { name: 'Lọc theo ngân sách' })).toContainText('Cao cấp');
+  await expect(page).toHaveURL(/budget=Cao/);
+});
