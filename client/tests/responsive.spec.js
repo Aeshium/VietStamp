@@ -54,6 +54,20 @@ test('destination filter dropdown matches the editorial styling and supports key
   await expect(budgetFilter).toContainText('Tiết kiệm');
 });
 
+test('destination filter dropdown stays open while moving the pointer into its options', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chrome');
+  await page.goto('/destinations');
+  const budgetFilter = page.getByRole('button', { name: 'Lọc theo ngân sách' });
+  const option = page.getByRole('option', { name: 'Tiết kiệm' });
+  await budgetFilter.hover();
+  await expect(option).toBeVisible();
+  const optionBox = await option.boundingBox();
+  await page.mouse.move(optionBox.x + optionBox.width / 2, optionBox.y + optionBox.height / 2, { steps: 8 });
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(budgetFilter).toContainText('Tiết kiệm');
+});
+
 test('destination filter dropdown works with mobile taps', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/destinations');
